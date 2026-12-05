@@ -7,8 +7,9 @@ clinical interpretation tool.
 ## Status
 
 Synthetic integration tests exercise the index, Python service and API. The
-real cDOT index build has not yet been verified. The browser is an uncommitted
-preview; the API can run without it. The browser has known
+full cDOT index and BRAF comparisons were also checked on the development Mac;
+Raspberry Pi performance has not yet been measured. The browser is an
+uncommitted preview; the API can run without it. The browser has known
 limitations: incomplete coding projections are not always classified clearly,
 and nucleotide-level differences are not displayed. Do not rely on the browser
 for incomplete alignments; use the API's `structure.complete` and warnings.
@@ -41,9 +42,10 @@ Download the cDOT 0.2.39 all-build Ensembl and RefSeq `.json.gz` files from the
 
 The importer streams the compressed files into a local SQLite index and
 records their SHA-256 checksums. It refuses to overwrite an existing index
-without `--overwrite`. The full release import and its peak memory usage still
-need to be measured. The local `data/` directory and the old `hgvs/` prototype
-are ignored by Git.
+without `--overwrite`. On the development Mac, the two full releases took
+123.85 seconds and 38.3 MiB peak process RSS to import, producing an
+approximately 4.5 GiB database. These are not Raspberry Pi measurements.
+The local `data/` directory and the old `hgvs/` prototype are ignored by Git.
 
 The project reads cDOT's published data format directly with `ijson`. The
 optional cDOT Python package is not required: its full-file provider loads the
@@ -120,9 +122,11 @@ For the requested BRAF example, a separate check of the public
 and [RefSeq GenBank record](https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=nuccore&id=NM_001354609.2&rettype=gb&retmode=text)
 on 2026-12-05 found different CDS sequences, of 2,301 and 2,304 bases
 respectively. Ensembl reported version `.2`; its CDS bounds were checked
-against the published MANE-matched `NM_004333.6` record. This check does not
-establish which genomic exon segments differ; that still requires the
-unverified real cDOT index.
+against the published MANE-matched `NM_004333.6` record. On GRCh38 contig
+`NC_000007.14`, the loaded cDOT snapshot reports Ensembl-only coding bases
+140734597–140734616 and RefSeq-only coding bases 140726494–140726516
+(1-based inclusive). The MANE pair has matching CDS and coding structure.
+`ENST00000646891.2` is not present on GRCh37 in this snapshot.
 
 ## Tests
 
@@ -131,6 +135,15 @@ unverified real cDOT index.
 node --test tests/simple_ui.test.mjs
 ```
 
-The current UI regression suite has three known failing cases for incomplete
-CDS projections and nucleotide-difference display. Tests use synthetic data;
-the example BRAF pair still needs a real-data end-to-end check.
+The default Python tests use synthetic data. To check the BRAF API and library
+against the separately prepared, local reference assets:
+
+```sh
+TX_DIFF_VIS_TEST_REAL_INDEX=data/cdot.sqlite \
+TX_DIFF_VIS_TEST_SEQUENCE_CATALOGS=data/ensembl-braf-sequence.json:data/nm-sequence.json:data/mane-refseq-sequence.json \
+  .venv/bin/python -m unittest tests.test_real_data
+```
+
+The sequence catalog list uses the operating system's path separator (`:` on
+macOS/Linux). The current UI regression suite has three known failing cases
+for incomplete CDS projections and nucleotide-difference display.
