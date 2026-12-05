@@ -1,0 +1,326 @@
+"""Transcript comparison independent of HTTP and storage."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from difflib import SequenceMatcher
+import hashlib
+import re
+from typing import Any, Mapping, Protocol, Sequence
+
+
+_ACCESSION = re.compile(r"^(?:ENST[0-9]+|(?:NM|NR|XM|XR)_[0-9]+)\.[1-9][0-9]*$")
+_VERSIONED_CONTIG = re.compile(r"^[A-Za-z0-9_]+\.[1-9][0-9]*$")
+
+
+class ComparisonError(ValueError):
+    def __init__(self, code: str, message: str, **details: Any) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.details = details
+
+
+@dataclass(frozen=True)
+class Annotation:
+    accession: str
+    source: str
+    source_release: str
+    assembly: str
+    transcript: Mapping[str, Any]
+    annotation_sha256: str
+
+
+@dataclass(frozen=True)
+class ExactSequence:
+    accession: str
+    sequence: str
+    cds_start: int
+    cds_end: int
+    source: str
+    provenance: str
+    sha256: str
+
+    def __post_init__(self) -> None:
+        sequence = self.sequence.upper()
+        if not _ACCESSION.fullmatch(self.accession):
+            raise ComparisonError("invalid_sequence", "An exact transcript accession is required.")
+        if (not sequence or set(sequence) - set("ACGTRYSWKMBDHVN")
+                or not self.source or not self.provenance):
+            raise ComparisonError("invalid_sequence", f"{self.accession} has invalid sequence or provenance.")
+        if (not isinstance(self.cds_start, int) or isinstance(self.cds_start, bool)
+                or not isinstance(self.cds_end, int) or isinstance(self.cds_end, bool)
+                or self.cds_start < 0 or self.cds_end <= self.cds_start or self.cds_end > len(sequence)):
+            raise ComparisonError("invalid_sequence", f"{self.accession} has invalid CDS bounds.")
+        digest = hashlib.sha256(sequence.encode("ascii")).hexdigest()
+        if self.sha256 != digest:
+            raise ComparisonError("invalid_sequence", f"{self.accession} has an incorrect sequence checksum.")
+        object.__setattr__(self, "sequence", sequence)
+
+
+class AnnotationSource(Protocol):
+    def lookup(self, accession: str, assembly: str) -> Sequence[Annotation]: ...
+
+
+class SequenceSource(Protocol):
+    def lookup(self, accession: str) -> ExactSequence | None: ...
+
+
+class GeneResolver(Protocol):
+    def lookup(self, source: str, gene_id: str) -> tuple[str, str] | None: ...
+
+
+def _integer(value: Any, label: str) -> int:
+    if not isinstance(value, int) or isinstance(value, bool):
+        raise ComparisonError("invalid_annotation", f"{label} must be an integer.")
+    return value
+
+
+def _gene(record: Annotation, resolver: GeneResolver | None = None) -> tuple[str | None, str | None]:
+    hgnc = record.transcript.get("hgnc")
+    gene_id = record.transcript.get("gene_version")
+    if hgnc is not None:
+        value = str(hgnc).removeprefix("HGNC:")
+        if not value.isdigit() or int(value) == 0:
+            raise ComparisonError("invalid_annotation", f"{record.accession} has an invalid HGNC ID.")
+        if resolver is not None and gene_id:
+            mapped = resolver.lookup(record.source, str(gene_id))
+            if mapped and mapped[0] != "HGNC:" + value:
+                raise ComparisonError("gene_unresolved", f"{record.accession} has conflicting gene identifiers.")
+        return "HGNC:" + value, record.transcript.get("gene_name")
+    if gene_id:
+        if resolver is not None:
+            mapped = resolver.lookup(record.source, str(gene_id))
+            if mapped:
+                return mapped
+        return f"{record.source.lower()}:{str(gene_id).split('.')[0]}", record.transcript.get("gene_name")
+    return None, record.transcript.get("gene_name")
+
+
+def _same_gene(left: Annotation, right: Annotation, resolver: GeneResolver | None) -> dict[str, str | None]:
+    left_id, left_symbol = _gene(left, resolver)
+    right_id, right_symbol = _gene(right, resolver)
+    if left_id and right_id and left_id == right_id:
+        return {"id": left_id, "symbol": left_symbol or right_symbol}
+    if left_id and right_id and left_id.split(":")[0] == right_id.split(":")[0]:
+        raise ComparisonError("different_genes", "The transcripts belong to different genes.",
+                              left_gene=left_id, right_gene=right_id)
+    raise ComparisonError(
+        "gene_unresolved",
+        "A shared gene identity cannot be established from the available identifiers.",
+        left_gene=left_id, right_gene=right_id,
+    )
+
+
+def _intervals(intervals: Sequence[tuple[int, int]]) -> list[tuple[int, int]]:
+    merged: list[tuple[int, int]] = []
+    for start, end in sorted(intervals):
+        if merged and start <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(end, merged[-1][1]))
+        else:
+            merged.append((start, end))
+    return merged
+
+
+def _intersect(left: Sequence[tuple[int, int]], right: Sequence[tuple[int, int]]) -> list[tuple[int, int]]:
+    result: list[tuple[int, int]] = []
+    i = j = 0
+    while i < len(left) and j < len(right):
+        start, end = max(left[i][0], right[j][0]), min(left[i][1], right[j][1])
+        if start < end:
+            result.append((start, end))
+        if left[i][1] < right[j][1]:
+            i += 1
+        else:
+            j += 1
+    return result
+
+
+def _subtract(left: Sequence[tuple[int, int]], right: Sequence[tuple[int, int]]) -> list[tuple[int, int]]:
+    result: list[tuple[int, int]] = []
+    j = 0
+    for start, end in left:
+        cursor = start
+        while j < len(right) and right[j][1] <= cursor:
+            j += 1
+        k = j
+        while k < len(right) and right[k][0] < end:
+            if cursor < right[k][0]:
+                result.append((cursor, min(end, right[k][0])))
+            cursor = max(cursor, right[k][1])
+            if cursor >= end:
+                break
+            k += 1
+        if cursor < end:
+            result.append((cursor, end))
+    return result
+
+
+def _objects(intervals: Sequence[tuple[int, int]]) -> list[dict[str, int]]:
+    return [{"start": start, "end": end} for start, end in intervals]
+
+
+def _view(record: Annotation) -> tuple[dict[str, Any], list[tuple[int, int]], bool]:
+    tx = record.transcript
+    build = tx.get("genome_builds", {}).get(record.assembly)
+    if not isinstance(build, Mapping):
+        raise ComparisonError("invalid_annotation", f"{record.accession} has no selected build.")
+    strand = build.get("strand")
+    if strand not in ("+", "-"):
+        raise ComparisonError("invalid_annotation", f"{record.accession} has no valid strand.")
+    start, end = tx.get("start_codon"), tx.get("stop_codon")
+    if start is None and end is None:
+        bounds = None
+    elif start is None or end is None:
+        raise ComparisonError("invalid_annotation", f"{record.accession} has incomplete CDS bounds.")
+    else:
+        start, end = _integer(start, "CDS start"), _integer(end, "CDS end")
+        if start < 0 or end <= start:
+            raise ComparisonError("invalid_annotation", f"{record.accession} has invalid CDS bounds.")
+        bounds = (start, end)
+
+    raw_exons = build.get("exons")
+    if not isinstance(raw_exons, list) or not raw_exons:
+        raise ComparisonError("invalid_annotation", f"{record.accession} has no exon coordinates.")
+    parsed: list[tuple[int, int, int, int, int, str | None]] = []
+    for exon in raw_exons:
+        if not isinstance(exon, list) or len(exon) < 5:
+            raise ComparisonError("invalid_annotation", f"{record.accession} has an invalid exon.")
+        a, b, order, c, d = (_integer(exon[i], "Exon coordinate") for i in range(5))
+        gap = exon[5] if len(exon) > 5 else None
+        if a < 0 or b <= a or order < 0 or c < 1 or d < c or (gap is not None and not isinstance(gap, str)):
+            raise ComparisonError("invalid_annotation", f"{record.accession} has invalid exon coordinates.")
+        parsed.append((a, b, order, c - 1, d, gap))
+    parsed.sort(key=lambda exon: exon[2])
+    for previous, current in zip(parsed, parsed[1:]):
+        if (previous[2] == current[2] or previous[4] > current[3]
+                or (strand == "+" and previous[1] > current[0])
+                or (strand == "-" and current[1] > previous[0])):
+            raise ComparisonError("invalid_annotation", f"{record.accession} has inconsistent exon order.")
+
+    coding: list[tuple[int, int]] = []
+    exons: list[dict[str, Any]] = []
+    covered = 0
+    complete = bounds is not None and not bool(tx.get("partial"))
+    for a, b, order, c, d, gap in parsed:
+        exon: dict[str, Any] = {"start": a, "end": b, "coding": [], "coding_unknown": False}
+        if bounds:
+            low, high = max(c, bounds[0]), min(d, bounds[1])
+            if low < high:
+                if gap or b - a != d - c:
+                    complete = False
+                    exon["coding_unknown"] = True
+                else:
+                    covered += high - low
+                    if strand == "+":
+                        span = (a + low - c, a + high - c)
+                    else:
+                        span = (b - (high - c), b - (low - c))
+                    coding.append(span)
+                    exon["coding"] = _objects([span])
+        exons.append(exon)
+    if bounds and covered != bounds[1] - bounds[0]:
+        complete = False
+    warnings = list((build.get("warnings") or {}).keys())
+    if build.get("genome_mismatch"):
+        warnings.append("The source reports a transcript/reference mismatch.")
+    if tx.get("suppressed"):
+        warnings.append(f"RefSeq suppression: {tx['suppressed']}")
+    if not complete:
+        warnings.append("CDS projection is incomplete or unavailable.")
+    view = {
+        "accession": record.accession, "source": record.source,
+        "source_release": record.source_release, "annotation_sha256": record.annotation_sha256,
+        "contig": build.get("contig"), "strand": strand, "exons": exons, "warnings": warnings,
+    }
+    return view, coding, complete
+
+
+def _sequence(record: Annotation, source: SequenceSource | None) -> tuple[str | None, str, dict[str, Any] | None]:
+    if source is None or (entry := source.lookup(record.accession)) is None:
+        return None, "Exact transcript sequence and compatible CDS annotation are not configured.", None
+    if entry.accession != record.accession or entry.source.casefold() != record.source.casefold():
+        raise ComparisonError("invalid_sequence", "The transcript sequence source or accession does not match the annotation.")
+    tx = record.transcript
+    provenance = {"source": entry.source, "provenance": entry.provenance, "sha256": entry.sha256}
+    if (entry.cds_start, entry.cds_end) != (tx.get("start_codon"), tx.get("stop_codon")):
+        return None, "Exact sequence CDS bounds do not match the selected cDOT annotation.", provenance
+    if tx.get("partial"):
+        return None, "The selected transcript is annotated as partial.", provenance
+    cds = entry.sequence[entry.cds_start:entry.cds_end].upper()
+    if not cds or set(cds) - set("ACGT"):
+        return None, "CDS contains ambiguous or unavailable bases.", provenance
+    return cds, "", provenance
+
+
+class ComparisonService:
+    """Compare exact versions through an annotation index and optional sequence source."""
+
+    def __init__(self, annotations: AnnotationSource, sequences: SequenceSource | None = None,
+                 genes: GeneResolver | None = None):
+        self.annotations = annotations
+        self.sequences = sequences
+        self.genes = genes
+
+    def _resolve(self, accession: str, assembly: str) -> Annotation:
+        if not _ACCESSION.fullmatch(accession):
+            raise ComparisonError("invalid_accession", "Enter an exact versioned human ENST or RefSeq transcript ID.")
+        candidates = self.annotations.lookup(accession, assembly)
+        if not candidates:
+            raise ComparisonError("not_found", f"{accession} is not available on {assembly}.",
+                                  accession=accession, assembly=assembly)
+        if len(candidates) != 1:
+            raise ComparisonError("ambiguous", f"{accession} has multiple records on {assembly}.",
+                                  candidates=[{"source": item.source, "source_release": item.source_release,
+                                               "annotation_sha256": item.annotation_sha256} for item in candidates])
+        return candidates[0]
+
+    def lookup(self, accession: str, assembly: str = "GRCh38") -> dict[str, Any]:
+        if assembly not in ("GRCh37", "GRCh38"):
+            raise ComparisonError("invalid_assembly", "Select GRCh37 or GRCh38.")
+        record = self._resolve(accession, assembly)
+        view, _, _ = _view(record)
+        gene_id, symbol = _gene(record, self.genes)
+        return {"assembly": assembly, "gene": {"id": gene_id, "symbol": symbol}, "record": view}
+
+    def compare(self, left: str, right: str, assembly: str = "GRCh38") -> dict[str, Any]:
+        if assembly not in ("GRCh37", "GRCh38"):
+            raise ComparisonError("invalid_assembly", "Select GRCh37 or GRCh38.")
+        a, b = self._resolve(left, assembly), self._resolve(right, assembly)
+        gene = _same_gene(a, b, self.genes)
+        av, ac, a_complete = _view(a)
+        bv, bc, b_complete = _view(b)
+        contig = av["contig"]
+        comparable = (isinstance(contig, str) and _VERSIONED_CONTIG.fullmatch(contig) is not None
+                      and contig == bv["contig"] and av["strand"] == bv["strand"])
+        complete = a_complete and b_complete
+        ai, bi = _intervals(ac), _intervals(bc)
+        structure: dict[str, Any] = {
+            "comparable": comparable, "complete": complete,
+            "reason": (("Both records use the same versioned contig and strand." if complete else
+                        "A shared axis is available, but one or both CDS projections are incomplete.")
+                       if comparable else "A shared versioned contig and strand are unavailable."),
+            "common": _objects(_intersect(ai, bi)) if comparable else [],
+            "left_only": _objects(_subtract(ai, bi)) if comparable and complete else [],
+            "right_only": _objects(_subtract(bi, ai)) if comparable and complete else [],
+            "coding_structure_equal": (ac == bc if comparable and complete else None),
+        }
+        aseq, areason, aprovenance = _sequence(a, self.sequences)
+        bseq, breason, bprovenance = _sequence(b, self.sequences)
+        if aseq is None or bseq is None:
+            sequence: dict[str, Any] = {"status": "unknown", "reason": "; ".join(filter(None, (areason, breason)))}
+        elif aseq == bseq:
+            sequence = {"status": "equal", "reason": "Exact transcript CDS sequences match."}
+        else:
+            sequence = {"status": "different", "reason": "Exact transcript CDS sequences differ.",
+                        "differences": [
+                            {"kind": tag, "left": {"start": i1, "end": i2, "bases": aseq[i1:i2]},
+                             "right": {"start": j1, "end": j2, "bases": bseq[j1:j2]}}
+                            for tag, i1, i2, j1, j2 in SequenceMatcher(None, aseq, bseq).get_opcodes()
+                            if tag != "equal"
+                        ],
+                        "alignment_note": "Display alignment is not a normalized variant; repeated sequences can align differently."}
+        sequence["left"] = aprovenance
+        sequence["right"] = bprovenance
+        return {"status": "ok", "assembly": assembly, "gene": gene,
+                "records": {"left": av, "right": bv}, "structure": structure, "sequence": sequence}
