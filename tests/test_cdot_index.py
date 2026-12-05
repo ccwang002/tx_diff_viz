@@ -375,6 +375,22 @@ class CdotIndexTests(unittest.TestCase):
         with CdotRegionIndex(copied_database, rebuilt) as regions:
             self.assertTrue(list(regions.overlapping("GRCh38", "NC_000007.14", 100, 100)))
 
+    def test_region_index_rejects_database_with_sqlite_journal(self) -> None:
+        source = self.write_json("region-journal.json.gz", document(transcript("NM_000001.2")))
+        database, sidecar = self.path("journal.sqlite"), self.path("regions.sqlite")
+        build_index(database, [CdotSource(source, "RefSeq")])
+        build_region_index(database, sidecar)
+        for suffix in ("-wal", "-journal"):
+            journal = Path(f"{database}{suffix}")
+            journal.touch()
+            try:
+                with self.subTest(suffix=suffix), self.assertRaisesRegex(CdotIndexError, "close writers"):
+                    CdotRegionIndex(database, sidecar)
+                with self.assertRaisesRegex(CdotIndexError, "close writers"):
+                    build_region_index(database, self.path("other-regions.sqlite"))
+            finally:
+                journal.unlink()
+
 
 if __name__ == "__main__":
     unittest.main()

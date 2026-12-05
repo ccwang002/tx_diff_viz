@@ -36,6 +36,11 @@ _MAX_COORD = 2**31 - 1
 
 
 def _identity(path: Path) -> list[int]:
+    for suffix in ("-wal", "-journal"):
+        if Path(f"{path}{suffix}").exists():
+            raise CdotIndexError(
+                f"The cDOT database has a SQLite {suffix} file; close writers and checkpoint it first."
+            )
     stat = path.stat()
     return [stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns]
 
