@@ -7,6 +7,7 @@ import sqlite3
 import sys
 
 from .cdot_index import CdotIndexError, CdotSource, build_index
+from .cdot_regions import build_region_index
 from .domain import ComparisonError
 from .service import open_service
 
@@ -26,6 +27,9 @@ def main(argv: list[str] | None = None) -> int:
     indexing.add_argument("--refseq", required=True)
     indexing.add_argument("--out", required=True)
     indexing.add_argument("--overwrite", action="store_true")
+    regions = commands.add_parser("index-regions", help="Build a local region index without changing the cDOT index.")
+    regions.add_argument("--index", required=True)
+    regions.add_argument("--out", required=True)
     server = commands.add_parser("serve", help="Serve the local API and UI.")
     server.add_argument("--index", required=True)
     server.add_argument("--sequences", action="append", help="Exact-transcript sequence catalog; repeat as needed.")
@@ -40,6 +44,10 @@ def main(argv: list[str] | None = None) -> int:
             build_index(args.out, [CdotSource(args.ensembl, "Ensembl"), CdotSource(args.refseq, "RefSeq")],
                         overwrite=args.overwrite)
             print(f"Built cDOT index: {args.out}")
+            return 0
+        if args.command == "index-regions":
+            build_region_index(args.index, args.out)
+            print(f"Built cDOT region index: {args.out}")
             return 0
         references = dict(args.reference)
         if len(references) != len(args.reference):

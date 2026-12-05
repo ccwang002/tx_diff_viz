@@ -3,6 +3,7 @@ from __future__ import annotations
 import gzip
 import hashlib
 import json
+import shutil
 import tracemalloc
 import unittest
 import uuid
@@ -11,6 +12,7 @@ from unittest.mock import patch
 
 from tx_diff_vis import cdot_index
 from tx_diff_vis.cdot_index import CdotIndex, CdotIndexError, CdotSource, build_index
+from tx_diff_vis.cdot_regions import CdotRegionIndex, build_region_index
 
 
 ROOT = Path(__file__).resolve().parent
@@ -314,6 +316,64 @@ class CdotIndexTests(unittest.TestCase):
             candidate = index.lookup(record["id"], "GRCh38")[0]
             self.assertEqual(candidate.transcript, record)
             self.assertEqual(candidate.provenance.metadata, data["metadata"])
+
+    def test_explicit_region_index_migration_and_staleness(self) -> None:
+        source = self.write_json("region.json.gz", document(transcript("NM_000001.2")))
+        target, sidecar = self.path("region.sqlite"), self.path("regions.sqlite")
+        build_index(target, [CdotSource(source, "RefSeq")])
+        before = target.read_bytes()
+        build_region_index(target, sidecar)
+        self.assertEqual(before, target.read_bytes())
+        with CdotRegionIndex(target, sidecar) as regions:
+            def found(contig, start, end):
+                return [(r["kind"], r["alignment_index"], r["start"], r["stop"])
+                        for r in regions.overlapping("GRCh38", contig, start, end)]
+            self.assertEqual(found("NC_000007.14", 207, 499), [])
+            self.assertEqual(found("NC_000007.14", 207, 500), [("alternate", 0, 500, 512)])
+            self.assertEqual(found("NC_000007.14", 99, 100), [("primary", 0, 100, 207)])
+            self.assertEqual(found("NT_123456.1", 301, 301), [("alternate", 0, 300, 312)])
+            self.assertEqual(list(regions.overlapping("GRCh37", "NT_123456.1", 300, 400)), [])
+            with self.assertRaises(ValueError):
+                list(regions.overlapping("GRCh38", "NC_000007.14", 2, 1))
+        with self.assertRaises(FileExistsError):
+            build_region_index(target, sidecar)
+        target.touch()
+        with self.assertRaisesRegex(CdotIndexError, "does not match"):
+            CdotRegionIndex(target, sidecar)
+
+    def test_failed_region_migration_leaves_no_files(self) -> None:
+        tx = transcript("NM_000001.2")
+        tx["genome_builds"]["GRCh38"]["exons"] = []
+        source = self.write_json("empty.json.gz", document(tx))
+        target, sidecar = self.path("index.sqlite"), self.path("regions.sqlite")
+        build_index(target, [CdotSource(source, "RefSeq")])
+        before = target.read_bytes()
+        with self.assertRaisesRegex(CdotIndexError, "without exons"):
+            build_region_index(target, sidecar)
+        self.assertEqual(before, target.read_bytes())
+        self.assertFalse(sidecar.exists())
+        self.assertFalse(list(ROOT.glob("." + sidecar.name + ".*.building*")))
+
+    def test_region_sidecar_rejects_identical_copied_database(self) -> None:
+        source = self.write_json("region-copy.json.gz", document(transcript("NM_000001.2")))
+        original = self.path("original.sqlite")
+        sidecar = self.path("regions.sqlite")
+        copied_database = self.path("copied.sqlite")
+        copied_sidecar = self.path("copied-regions.sqlite")
+        build_index(original, [CdotSource(source, "RefSeq")])
+        build_region_index(original, sidecar)
+        shutil.copy2(original, copied_database)
+        shutil.copy2(sidecar, copied_sidecar)
+        self.assertEqual(original.read_bytes(), copied_database.read_bytes())
+        self.assertEqual(original.stat().st_mtime_ns, copied_database.stat().st_mtime_ns)
+        with CdotRegionIndex(original, copied_sidecar) as regions:
+            self.assertTrue(list(regions.overlapping("GRCh38", "NC_000007.14", 100, 100)))
+        with self.assertRaisesRegex(CdotIndexError, "does not match"):
+            CdotRegionIndex(copied_database, copied_sidecar)
+        rebuilt = self.path("rebuilt-regions.sqlite")
+        build_region_index(copied_database, rebuilt)
+        with CdotRegionIndex(copied_database, rebuilt) as regions:
+            self.assertTrue(list(regions.overlapping("GRCh38", "NC_000007.14", 100, 100)))
 
 
 if __name__ == "__main__":
