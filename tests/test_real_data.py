@@ -42,6 +42,11 @@ class RealBrafTests(unittest.TestCase):
             self.service.compare("ENST00000646891.2", "NM_001354609.2", "GRCh37")
         self.assertEqual(caught.exception.code, "not_found")
 
+    def test_historical_version_requires_exact_sequence(self):
+        result = self.service.compare("ENST00000646891.1", "ENST00000646891.2", "GRCh38")
+        self.assertTrue(result["structure"]["coding_structure_equal"])
+        self.assertEqual(result["sequence"]["status"], "unknown")
+
 
 if __name__ == "__main__":
     unittest.main()
