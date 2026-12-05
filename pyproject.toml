@@ -18,5 +18,11 @@ dependencies = [
 [project.optional-dependencies]
 test = ["httpx>=0.27,<1"]
 
+[project.scripts]
+tx-diff-vis = "tx_diff_vis.__main__:main"
+
+[tool.setuptools.packages.find]
+include = ["tx_diff_vis*"]
+
 [tool.setuptools.package-data]
 tx_diff_vis = ["static/*"]

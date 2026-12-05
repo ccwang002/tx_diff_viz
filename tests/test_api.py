@@ -1,0 +1,69 @@
+import unittest
+import tempfile
+from pathlib import Path
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+
+from tests.test_domain import LEFT, RIGHT, FixtureIndex, annotation
+from tx_diff_vis import ComparisonService
+from tx_diff_vis.api import create_app
+from tx_diff_vis.reference_fasta import ReferenceFasta
+
+
+class ApiTests(unittest.TestCase):
+    def setUp(self):
+        left = annotation(LEFT, [[100, 104, 0, 1, 4, None], [200, 204, 1, 5, 8, None]])
+        right = annotation(RIGHT, [[100, 104, 0, 1, 4, None], [300, 304, 1, 5, 8, None]])
+        self.service = ComparisonService(FixtureIndex(left, right))
+        self.client = TestClient(create_app(self.service))
+
+    def test_api_uses_the_python_service_result(self):
+        response = self.client.get("/api/v1/compare", params={
+            "left": LEFT, "right": RIGHT, "assembly": "GRCh38",
+        })
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), self.service.compare(LEFT, RIGHT))
+
+    def test_transcript_lookup_and_unavailable_version(self):
+        response = self.client.get(f"/api/v1/transcripts/{LEFT}")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), self.service.lookup(LEFT))
+        response = self.client.get("/api/v1/compare", params={"left": "ENST00000000001.9", "right": RIGHT})
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(response.json()["detail"]["code"], "not_found")
+
+    def test_different_genes_return_explicit_error(self):
+        other = annotation(RIGHT, [[100, 104, 0, 1, 4, None]], gene="777")
+        service = ComparisonService(FixtureIndex(self.service.annotations.records[0], other))
+        response = TestClient(create_app(service)).get("/api/v1/compare", params={"left": LEFT, "right": RIGHT})
+        self.assertEqual(response.status_code, 422)
+        self.assertEqual(response.json()["detail"]["code"], "different_genes")
+
+    def test_reference_windows_match_python_and_require_exact_contig(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "genome.fa"
+            header = ">NC_000007.14\n"
+            path.write_text(header + "ACGTACGT\n", encoding="ascii")
+            Path(str(path) + ".fai").write_text(
+                f"NC_000007.14\t8\t{len(header)}\t8\t9\n", encoding="ascii"
+            )
+            service = ComparisonService(self.service.annotations, references={"GRCh38": ReferenceFasta(path)})
+            client = TestClient(create_app(service))
+            args = {"assembly": "GRCh38", "contig": "NC_000007.14", "start": 2, "end": 6}
+            response = client.get("/api/v1/reference", params=args)
+            self.assertEqual(response.json(), service.reference_window(**args))
+            self.assertEqual(response.json()["sequence"], "GTAC")
+            args["contig"] = "chr7"
+            self.assertEqual(client.get("/api/v1/reference", params=args).status_code, 422)
+
+    def test_missing_ui_is_reported_explicitly(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with patch("tx_diff_vis.api._STATIC", Path(directory)):
+                response = TestClient(create_app(self.service)).get("/")
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.json()["detail"]["code"], "ui_unavailable")
+
+
+if __name__ == "__main__":
+    unittest.main()
