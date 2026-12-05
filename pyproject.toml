@@ -12,6 +12,7 @@ dependencies = [
     "uvicorn>=0.34,<1",
     "ijson>=3.3,<4",
     "biopython>=1.85,<2",
+    "pyfaidx>=0.8,<1",
 ]
 
 [project.optional-dependencies]

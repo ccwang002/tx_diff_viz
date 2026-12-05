@@ -41,5 +41,10 @@ class SequenceCatalog:
                 raise ComparisonError("invalid_sequence", f"Sequence catalog is missing field {exc.args[0]}.") from exc
         return cls(records)
 
+    @classmethod
+    def from_files(cls, paths: list[str | Path]) -> SequenceCatalog:
+        records = [record for path in paths for record in cls.from_file(path)._records.values()]
+        return cls(records)
+
     def lookup(self, accession: str) -> ExactSequence | None:
         return self._records.get(accession)

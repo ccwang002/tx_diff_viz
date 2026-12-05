@@ -8,6 +8,8 @@ import hashlib
 import re
 from typing import Any, Mapping, Protocol, Sequence
 
+from .reference_fasta import ReferenceFasta, ReferenceFastaError
+
 
 _ACCESSION = re.compile(r"^(?:ENST[0-9]+|(?:NM|NR|XM|XR)_[0-9]+)\.[1-9][0-9]*$")
 _VERSIONED_CONTIG = re.compile(r"^[A-Za-z0-9_]+\.[1-9][0-9]*$")
@@ -29,6 +31,8 @@ class Annotation:
     assembly: str
     transcript: Mapping[str, Any]
     annotation_sha256: str
+    record_key: str = ""
+    alignment_kind: str = "primary"
 
 
 @dataclass(frozen=True)
@@ -231,6 +235,7 @@ def _view(record: Annotation) -> tuple[dict[str, Any], list[tuple[int, int]], bo
     view = {
         "accession": record.accession, "source": record.source,
         "source_release": record.source_release, "annotation_sha256": record.annotation_sha256,
+        "record_key": record.record_key, "alignment_kind": record.alignment_kind,
         "contig": build.get("contig"), "strand": strand, "exons": exons, "warnings": warnings,
     }
     return view, coding, complete
@@ -257,36 +262,75 @@ class ComparisonService:
     """Compare exact versions through an annotation index and optional sequence source."""
 
     def __init__(self, annotations: AnnotationSource, sequences: SequenceSource | None = None,
-                 genes: GeneResolver | None = None):
+                 genes: GeneResolver | None = None,
+                 references: Mapping[str, ReferenceFasta] | None = None):
         self.annotations = annotations
         self.sequences = sequences
         self.genes = genes
+        self.references = dict(references or {})
 
-    def _resolve(self, accession: str, assembly: str) -> Annotation:
+    def reference_window(self, assembly: str, contig: str, start: int, end: int) -> dict[str, Any]:
+        if assembly not in ("GRCh37", "GRCh38"):
+            raise ComparisonError("invalid_assembly", "Select GRCh37 or GRCh38.")
+        reference = self.references.get(assembly)
+        if reference is None:
+            raise ComparisonError("reference_unavailable", f"No reference FASTA is configured for {assembly}.")
+        if not _VERSIONED_CONTIG.fullmatch(contig):
+            raise ComparisonError("invalid_reference_window", "Use an exact versioned contig accession.")
+        try:
+            bases = reference.fetch(contig, start, end)
+        except KeyError as exc:
+            raise ComparisonError("reference_unavailable", f"Contig {contig} is not in the configured reference.") from exc
+        except ReferenceFastaError as exc:
+            raise ComparisonError("reference_error", f"Reference FASTA cannot be used: {exc}") from exc
+        except (TypeError, ValueError) as exc:
+            raise ComparisonError("invalid_reference_window", str(exc)) from exc
+        except OSError as exc:
+            raise ComparisonError("reference_error", f"Cannot read reference FASTA: {exc}") from exc
+        return {"assembly": assembly, "contig": contig, "start": start, "end": end,
+                "sequence": bases, "reference_sha256": reference.sha256}
+
+    def _resolve(self, accession: str, assembly: str, record_key: str | None = None) -> Annotation:
         if not _ACCESSION.fullmatch(accession):
             raise ComparisonError("invalid_accession", "Enter an exact versioned human ENST or RefSeq transcript ID.")
         candidates = self.annotations.lookup(accession, assembly)
         if not candidates:
             raise ComparisonError("not_found", f"{accession} is not available on {assembly}.",
                                   accession=accession, assembly=assembly)
-        if len(candidates) != 1:
+        if record_key is not None:
+            selected = [item for item in candidates if item.record_key == record_key]
+            if len(selected) != 1:
+                raise ComparisonError("invalid_record_key", "The selected record does not match the accession and build.")
+            return selected[0]
+        primary = [item for item in candidates if item.alignment_kind == "primary"]
+        if len(primary) != 1:
             raise ComparisonError("ambiguous", f"{accession} has multiple records on {assembly}.",
                                   candidates=[{"source": item.source, "source_release": item.source_release,
-                                               "annotation_sha256": item.annotation_sha256} for item in candidates])
-        return candidates[0]
+                                               "annotation_sha256": item.annotation_sha256,
+                                               "record_key": item.record_key,
+                                               "alignment_kind": item.alignment_kind} for item in candidates])
+        return primary[0]
 
-    def lookup(self, accession: str, assembly: str = "GRCh38") -> dict[str, Any]:
+    def lookup(self, accession: str, assembly: str = "GRCh38",
+               record_key: str | None = None) -> dict[str, Any]:
         if assembly not in ("GRCh37", "GRCh38"):
             raise ComparisonError("invalid_assembly", "Select GRCh37 or GRCh38.")
-        record = self._resolve(accession, assembly)
+        record = self._resolve(accession, assembly, record_key)
         view, _, _ = _view(record)
         gene_id, symbol = _gene(record, self.genes)
-        return {"assembly": assembly, "gene": {"id": gene_id, "symbol": symbol}, "record": view}
+        candidates = self.annotations.lookup(accession, assembly)
+        choices = [{"record_key": item.record_key, "source": item.source,
+                    "source_release": item.source_release, "alignment_kind": item.alignment_kind}
+                   for item in candidates]
+        return {"assembly": assembly, "gene": {"id": gene_id, "symbol": symbol},
+                "record": view, "candidates": choices}
 
-    def compare(self, left: str, right: str, assembly: str = "GRCh38") -> dict[str, Any]:
+    def compare(self, left: str, right: str, assembly: str = "GRCh38", *,
+                left_record_key: str | None = None, right_record_key: str | None = None) -> dict[str, Any]:
         if assembly not in ("GRCh37", "GRCh38"):
             raise ComparisonError("invalid_assembly", "Select GRCh37 or GRCh38.")
-        a, b = self._resolve(left, assembly), self._resolve(right, assembly)
+        a = self._resolve(left, assembly, left_record_key)
+        b = self._resolve(right, assembly, right_record_key)
         gene = _same_gene(a, b, self.genes)
         av, ac, a_complete = _view(a)
         bv, bc, b_complete = _view(b)
