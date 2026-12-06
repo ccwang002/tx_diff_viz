@@ -238,12 +238,18 @@ explanation.
 
 Provide a reusable high-level summary in the Python comparison result and UI:
 whether CDS exon definitions, 5′ UTR definitions and 3′ UTR definitions match,
-plus exact transcript-sequence matching percentages for each transcript when
-available. Define the denominators and
-the sequence alignment method explicitly. Incomplete or incompatible
-annotation and unavailable or unsafe-to-align exact sequences must produce an
-unknown result with a reason; no sequence equality may be inferred from genomic
-structure alone.
+plus separate transcript and CDS sequence-matching percentages for each
+record when available. Exact accession-version sequences use their source CDS
+bounds even when the cDOT UTR annotation is incomplete, with a warning for
+conflicting or partial annotation. When exact sequences are unavailable, an
+explicitly configured reference may supply a separately labeled estimate from
+the reconstructable aligned portions; its denominator is the reconstructed
+portion, not the full transcript. Report reference provenance and excluded or
+unverified sequence, and reject unsupported gaps or missing bases. Define the
+denominators and the sequence alignment method explicitly. Incomplete or
+incompatible annotation and unavailable or unsafe-to-align exact sequences must
+produce an unknown result with a reason; no sequence equality may be inferred
+from genomic structure alone.
 
 Do not add protein translation, MANE tagging, full-transcript alignment,
 HGVS normalization, or c./p./g. navigation to the first milestone. Keep only
@@ -351,7 +357,10 @@ integration, acceptance and final cleanup coordinated; avoid overlapping edits.
   to the minus strand of `NC_000002.12` in the local cDOT snapshot. Their
   coding structure matches and both annotated UTR definitions differ. Exact
   transcript sequences are not configured locally for either version, so the
-  annotation comparison is labeled as having unverified transcript ends.
+  annotation comparison is labeled as having unverified transcript ends. With
+  the local GRCh38 reference, the reference-spliced annotated portions match
+  100% and 97.31%, and the annotated CDSs match 100% on both sides. These are
+  estimates rather than verified full-transcript or curated-sequence matches.
 - Additional local examples exercise VEGFA exon skipping, APOE 5′ and 3′ UTR
   changes, BCL2 isoforms on GRCh37 and a partially aligned TP53 record on GRCh38.
   Exact sequence results remain unknown unless the relevant sequence catalogs

@@ -127,7 +127,11 @@ test("summarizes CDS, UTRs and exact transcript sequence match", async () => {
     exon_overlap: { left_percent: 80, right_percent: 66.666, shared_bases: 80,
                     left_bases: 100, right_bases: 120 },
     sequence_overlap: { left_percent: 99.5, right_percent: 98.51, identical_bases: 199,
-                        left_bases: 200, right_bases: 202, method: "global" },
+                        left_bases: 200, right_bases: 202, method: "global",
+                        warnings: ["UTR alignment is incomplete."] },
+    cds_overlap: { left_percent: 100, right_percent: 80, identical_bases: 8,
+                   left_bases: 8, right_bases: 10, method: "global",
+                   warnings: ["CDS annotations differ from cDOT."] },
   };
   const app = fixture(async () => response(data));
   await app.submit();
@@ -135,23 +139,111 @@ test("summarizes CDS, UTRs and exact transcript sequence match", async () => {
   assert.match(app.summary.textContent, /5′ UTR definitions: different/);
   assert.match(app.summary.textContent, /3′ UTR definitions: unknown — partial CDS projection/);
   assert.doesNotMatch(app.summary.textContent, /Genomic exon overlap/);
-  assert.match(app.summary.textContent, /Exact transcript sequence match: A 99\.5% \(199 \/ 200 bases\); B 98\.51% \(199 \/ 202 bases\)/);
+  assert.match(app.summary.textContent, /Exact full transcript sequence match: A 99\.5% \(199 \/ 200 bases\); B 98\.51% \(199 \/ 202 bases\)/);
+  assert.match(app.summary.textContent, /Exact source-record CDS sequence match: A 100% \(8 \/ 8 bases\); B 80% \(8 \/ 10 bases\)/);
   assert.match(app.summary.textContent, /global alignment divided by each full transcript sequence length/);
+  assert.match(app.summary.textContent, /independently annotated source-record CDS length/);
+  assert.match(app.summary.textContent, /UTR alignment is incomplete/);
+  assert.match(app.summary.textContent, /CDS annotations differ from cDOT/);
 });
 
 test("shows unavailable summary fields as unknown rather than assuming a match", async () => {
   const data = comparison();
   data.summary = { cds: {}, utr5: { match: null, reason: "missing data" }, utr3: null,
                    exon_overlap: { left_percent: NaN, right_percent: null, reason: "no common axis" },
-                   sequence_overlap: { left_percent: null, right_percent: null, reason: "exact transcript sequence unavailable" } };
+                   sequence_overlap: { left_percent: null, right_percent: null, reason: "exact transcript sequence unavailable" },
+                   cds_overlap: { left_percent: null, right_percent: null, reason: "exact CDS sequence unavailable" } };
   const app = fixture(async () => response(data));
   await app.submit();
   assert.match(app.summary.textContent, /CDS exon definitions: unknown/);
   assert.match(app.summary.textContent, /5′ UTR definitions: unknown — missing data/);
   assert.match(app.summary.textContent, /3′ UTR definitions: unknown/);
   assert.doesNotMatch(app.summary.textContent, /Genomic exon overlap/);
-  assert.match(app.summary.textContent, /Exact transcript sequence match: A unknown; B unknown/);
+  assert.match(app.summary.textContent, /Exact full transcript sequence match: A unknown; B unknown/);
+  assert.match(app.summary.textContent, /Exact source-record CDS sequence match: A unknown; B unknown/);
   assert.match(app.summary.textContent, /exact transcript sequence unavailable/);
+  assert.match(app.summary.textContent, /exact CDS sequence unavailable/);
+});
+
+test("sequence percentages and warnings remain independent and render as text", async () => {
+  const data = comparison();
+  const warning = "<img src=x onerror=alert(1)>";
+  data.summary = {
+    utr3: { match: null, reason: "Incomplete 3′ UTR annotation." },
+    sequence_overlap: { left_percent: 100, right_percent: 90, identical_bases: 9,
+                        left_bases: 9, right_bases: 10, warnings: [warning] },
+    cds_overlap: { left_percent: null, right_percent: null, reason: "CDS unavailable." },
+  };
+  const app = fixture(async () => response(data));
+  await app.submit();
+  assert.match(app.summary.textContent, /3′ UTR definitions: unknown — Incomplete 3′ UTR annotation/);
+  assert.match(app.summary.textContent, /Exact full transcript sequence match: A 100% \(9 \/ 9 bases\); B 90% \(9 \/ 10 bases\)/);
+  assert.match(app.summary.textContent, /Exact source-record CDS sequence match: A unknown; B unknown/);
+  assert.match(app.summary.textContent, /CDS unavailable/);
+  assert.ok(app.summary.textContent.includes(warning));
+  assert.equal(tag(app.summary, "img").length, 0);
+
+  data.summary.sequence_overlap = { left_percent: null, right_percent: null, reason: "Transcript unavailable." };
+  data.summary.cds_overlap = { left_percent: 100, right_percent: 100, identical_bases: 6,
+                               left_bases: 6, right_bases: 6 };
+  await app.submit();
+  assert.match(app.summary.textContent, /Exact full transcript sequence match: A unknown; B unknown/);
+  assert.match(app.summary.textContent, /Transcript unavailable/);
+  assert.match(app.summary.textContent, /Exact source-record CDS sequence match: A 100% \(6 \/ 6 bases\); B 100% \(6 \/ 6 bases\)/);
+});
+
+test("shows labeled reference-spliced estimates and partial-UTR warnings when exact sequences are unavailable", async () => {
+  const data = comparison();
+  const warning = "<img src=x onerror=alert(1)>";
+  data.summary = {
+    sequence_overlap: { left_percent: null, right_percent: null, reason: "Exact transcript unavailable." },
+    cds_overlap: { left_percent: null, right_percent: null, reason: "Exact CDS unavailable." },
+    reference_sequence_overlap: { left_percent: 90, right_percent: 75, identical_bases: 9,
+      left_bases: 10, right_bases: 12, warnings: ["UTR annotation is partial.", warning] },
+    reference_cds_overlap: { left_percent: 100, right_percent: 80, identical_bases: 8,
+      left_bases: 8, right_bases: 10, warnings: ["CDS is reconstructed from the reference."] },
+  };
+  const app = fixture(async () => response(data));
+  await app.submit();
+  assert.match(app.summary.textContent, /Exact full transcript sequence match: A unknown; B unknown/);
+  assert.match(app.summary.textContent, /Reference-spliced annotated transcript portion: A 90% \(9 \/ 10 bases\); B 75% \(9 \/ 12 bases\)/);
+  assert.match(app.summary.textContent, /Reference-spliced CDS: A 100% \(8 \/ 8 bases\); B 80% \(8 \/ 10 bases\)/);
+  assert.match(app.summary.textContent, /UTR annotation is partial/);
+  assert.match(app.summary.textContent, /Reference-spliced estimates may differ from curated transcript sequences/);
+  assert.ok(app.summary.textContent.includes(warning));
+  assert.equal(tag(app.summary, "img").length, 0);
+});
+
+test("prefers exact percentages independently and reports missing references without estimates", async () => {
+  const data = comparison();
+  data.summary = {
+    sequence_overlap: { left_percent: 100, right_percent: 100, identical_bases: 10, left_bases: 10, right_bases: 10 },
+    cds_overlap: { left_percent: null, right_percent: null, reason: "Exact CDS unavailable." },
+    reference_sequence_overlap: { left_percent: 80, right_percent: 80, identical_bases: 8,
+      left_bases: 10, right_bases: 10, warnings: ["Unused transcript estimate."] },
+    reference_cds_overlap: { left_percent: 80, right_percent: null, reason: "Configure a reference FASTA for GRCh38." },
+  };
+  const app = fixture(async () => response(data));
+  await app.submit();
+  assert.match(app.summary.textContent, /Exact full transcript sequence match: A 100% \(10 \/ 10 bases\)/);
+  assert.doesNotMatch(app.summary.textContent, /Reference-spliced annotated transcript portion|Unused transcript estimate/);
+  assert.match(app.summary.textContent, /Exact source-record CDS sequence match: A unknown; B unknown/);
+  assert.match(app.summary.textContent, /Reference-spliced CDS unavailable: Configure a reference FASTA for GRCh38/);
+  assert.doesNotMatch(app.summary.textContent, /Reference-spliced CDS: A/);
+
+  data.summary.reference_cds_overlap = { left_percent: 70, right_percent: 70,
+    reason: "Reference CDS lengths are unavailable." };
+  await app.submit();
+  assert.match(app.summary.textContent, /Reference-spliced CDS unavailable: Reference CDS lengths are unavailable/);
+  assert.doesNotMatch(app.summary.textContent, /Reference-spliced CDS: A/);
+
+  data.summary.sequence_overlap = { left_percent: null, right_percent: null };
+  data.summary.cds_overlap = { left_percent: 100, right_percent: 100, identical_bases: 8, left_bases: 8, right_bases: 8 };
+  data.summary.reference_cds_overlap = { left_percent: 70, right_percent: 70, identical_bases: 7,
+    left_bases: 10, right_bases: 10, warnings: ["Unused CDS estimate."] };
+  await app.submit();
+  assert.match(app.summary.textContent, /Reference-spliced annotated transcript portion: A 80%/);
+  assert.doesNotMatch(app.summary.textContent, /Reference-spliced CDS: A|Unused CDS estimate/);
 });
 
 test("labels matching or different 3′ UTR annotations when transcript ends are unverified", async () => {

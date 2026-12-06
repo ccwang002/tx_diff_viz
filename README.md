@@ -109,8 +109,9 @@ decompressing the NCBI GRCh38.p14 genomic FASTA:
 .venv/bin/python -c "from pyfaidx import Fasta; f = Fasta('data/GRCh38.p14.fna'); f.close()"
 ```
 
-Supply `--reference GRCh38=data/GRCh38.p14.fna` to the server if needed. The
-same applies to GRCh37 with its own matching FASTA. Building the index and
+Supply `--reference GRCh38=data/GRCh38.p14.fna` to the server, or pass
+`references={"GRCh38": "data/GRCh38.p14.fna"}` to `open_service` in Python.
+The same applies to GRCh37 with its own matching FASTA. Building the index and
 hashing the FASTA are explicit, potentially long-running local operations.
 The local IGV.js browser requires the indexed reference for the selected build.
 It shows both transcripts, including annotated CDS and UTR intervals, in one
@@ -136,26 +137,48 @@ The Python API and FastAPI routes use the same comparison service:
 ```python
 from tx_diff_vis import open_service
 
-service = open_service("data/cdot.sqlite", sequences="data/sequences.json")
+service = open_service(
+    "data/cdot.sqlite",
+    sequences="data/sequences.json",
+    references={"GRCh38": "data/GRCh38.p14.fna"},
+)
 result = service.compare("ENST00000646891.2", "NM_001354609.2", "GRCh38")
 print(result["sequence"]["status"])
 print(result["summary"])
 ```
 
-The shared `summarize_transcripts(left_annotation, right_annotation, sequences=...)`
-function is also available from `tx_diff_vis`. Its summary compares CDS and
-UTR exon intervals and boundaries. Exact transcript sequence matching uses
-identical bases in the first optimal global alignment divided by each full
-transcript sequence length.
-The sequence alignment uses scores of 2 for a match, −1 for a mismatch, −3
-to open a gap and −1 to extend it, with a 75-million-cell limit. Missing,
-ambiguous or incomplete input is reported as unknown with a reason.
+The shared `summarize_transcripts(left_annotation, right_annotation, sequences=..., references=...)`
+function is also available from `tx_diff_vis`; its `references` mapping holds
+`ReferenceFasta` objects. The summary compares CDS and UTR exon intervals and
+boundaries and reports separate transcript and CDS matching percentages for
+each input. Exact results use catalog sequences for the requested accession
+versions; CDS results use the catalog's source-record CDS bounds even when cDOT's
+UTR annotation is incomplete, with warnings for conflicting or partial
+annotation. Each percentage is the number of identical bases in the first
+optimal global alignment divided by that input's full transcript or CDS length.
+The alignment uses scores of 2 for a match, −1 for a mismatch, −3 to open a gap
+and −1 to extend it, with a 75-million-cell limit.
+
+When an exact result is unavailable, the service attempts a separately labeled
+reference-spliced estimate using the configured assembly FASTA and cDOT exon
+alignments. Transcript estimates compare only annotated aligned portions and
+divide by the reconstructed lengths; unaligned or unannotated ends are excluded,
+so these are not percentages of the full transcripts. CDS estimates require
+the entire annotated CDS to map and use each reconstructed CDS length as the
+denominator. Reference bases can differ from curated transcript sequences, and
+these estimates do not establish exact sequence identity. Warnings identify
+unverified ends, partial annotations and reported reference mismatches; result
+provenance includes annotation and reference checksums. Missing references,
+unsupported gaps, ambiguous bases or resource limits make the affected estimate
+unavailable with a reason.
 3′ UTR definitions can be compared from cDOT's projected annotation without an
 exact transcript sequence. In that case, the result identifies unverified
 transcript ends; it does not establish exact sequence or terminal completeness.
 
-The `sequences` argument is optional; without verified exact sequence and
-compatible CDS boundaries, the sequence result is `unknown`. A pinned HGNC
+The `sequences` and `references` arguments are optional. The detailed sequence
+comparison remains `unknown` without verified exact sequence and compatible CDS
+boundaries, even if a reference-spliced estimate is available in the summary.
+A pinned HGNC
 complete TSV can be supplied as `hgnc=...` when cross-source IDs need a
 crosswalk. The service rejects different or unresolved gene identities rather
 than treating a matching symbol as proof.

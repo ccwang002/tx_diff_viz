@@ -235,13 +235,51 @@
         shared >= 0 && total > 0 && shared <= total ? ` (${shared.toLocaleString("en-US")} / ${total.toLocaleString("en-US")} bases)` : "";
       return `${percentage(value)}${counts}`;
     }
-    const sequence = overview.sequence_overlap && typeof overview.sequence_overlap === "object"
-      ? overview.sequence_overlap : {};
-    section.append(element("p", `Exact transcript sequence match: A ${sequencePercentage(sequence.left_percent, sequence.identical_bases, sequence.left_bases)}; B ${sequencePercentage(sequence.right_percent, sequence.identical_bases, sequence.right_bases)}.`, "summary-line"));
-    section.append(element("p", "Matching bases in a global alignment divided by each full transcript sequence length.", "hint"));
-    if ((sequence.left_percent == null || sequence.right_percent == null) &&
-        typeof sequence.reason === "string" && sequence.reason) {
-      section.append(element("p", sequence.reason, "hint"));
+    function showWarnings(metric) {
+      if (!Array.isArray(metric.warnings)) return;
+      for (const warning of metric.warnings.slice(0, 50)) {
+        if (typeof warning === "string" && warning) section.append(element("p", warning, "notice"));
+      }
+      if (metric.warnings.length > 50) {
+        section.append(element("p", `${metric.warnings.length - 50} additional warnings omitted.`, "notice"));
+      }
+    }
+    for (const [field, label, description, referenceField, referenceLabel, referenceDescription] of [
+      ["sequence_overlap", "Exact full transcript sequence match",
+       "Matching bases in a global alignment divided by each full transcript sequence length.",
+       "reference_sequence_overlap", "Reference-spliced annotated transcript portion",
+       "Estimated matching bases divided by each annotated, reference-spliced portion length."],
+      ["cds_overlap", "Exact source-record CDS sequence match",
+       "Matching bases in a global alignment divided by each independently annotated source-record CDS length.",
+       "reference_cds_overlap", "Reference-spliced CDS",
+       "Estimated matching bases divided by each reference-spliced CDS length."],
+    ]) {
+      const metric = overview[field] && typeof overview[field] === "object" ? overview[field] : {};
+      const left = sequencePercentage(metric.left_percent, metric.identical_bases, metric.left_bases);
+      const right = sequencePercentage(metric.right_percent, metric.identical_bases, metric.right_bases);
+      section.append(element("p", `${label}: A ${left}; B ${right}.`, "summary-line"));
+      section.append(element("p", description, "hint"));
+      if ((left === "unknown" || right === "unknown") && typeof metric.reason === "string" && metric.reason) {
+        section.append(element("p", metric.reason, "hint"));
+      }
+      showWarnings(metric);
+      const reference = overview[referenceField];
+      if ((left === "unknown" || right === "unknown") && reference && typeof reference === "object") {
+        const refLeft = sequencePercentage(reference.left_percent, reference.identical_bases, reference.left_bases);
+        const refRight = sequencePercentage(reference.right_percent, reference.identical_bases, reference.right_bases);
+        const countsKnown = Number.isSafeInteger(reference.identical_bases) && reference.identical_bases >= 0 &&
+          Number.isSafeInteger(reference.left_bases) && reference.left_bases > 0 &&
+          Number.isSafeInteger(reference.right_bases) && reference.right_bases > 0 &&
+          reference.identical_bases <= reference.left_bases && reference.identical_bases <= reference.right_bases;
+        if (refLeft !== "unknown" && refRight !== "unknown" && countsKnown) {
+          section.append(element("p", `${referenceLabel}: A ${refLeft}; B ${refRight}.`, "summary-line"));
+          section.append(element("p", referenceDescription, "hint"));
+          section.append(element("p", "Reference-spliced estimates may differ from curated transcript sequences.", "notice"));
+        } else if (typeof reference.reason === "string" && reference.reason) {
+          section.append(element("p", `${referenceLabel} unavailable: ${reference.reason}`, "hint"));
+        }
+        showWarnings(reference);
+      }
     }
     return section;
   }
