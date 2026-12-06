@@ -203,7 +203,8 @@ class ComparisonTests(unittest.TestCase):
                 for key in ("cds", "utr5", "utr3"):
                     self.assertIsNone(summary[key]["match"])
                     self.assertIn(reason, summary[key]["reason"])
-                self.assertEqual(set(summary), {"cds", "utr5", "utr3", "sequence_overlap", "cds_overlap"})
+                self.assertEqual(set(summary), {"cds", "utr5", "utr3", "sequence_overlap", "cds_overlap",
+                                                "reference_sequence_overlap", "reference_cds_overlap"})
 
     def test_summary_rejects_unresolved_gene_identity(self):
         right = annotation(RIGHT, [[100, 104, 0, 1, 4, None]], gene=None)

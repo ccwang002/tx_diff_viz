@@ -460,10 +460,28 @@ def _sequence_overlap(left: Annotation, right: Annotation, source: SequenceSourc
     return result
 
 
+def _add_sequence_overlaps(summary: dict[str, Any], left: Annotation, right: Annotation,
+                           sequences: SequenceSource | None,
+                           references: Mapping[str, ReferenceFasta] | None) -> None:
+    summary["sequence_overlap"] = _sequence_overlap(left, right, sequences)
+    summary["cds_overlap"] = _sequence_overlap(left, right, sequences, cds=True)
+    need_transcript = summary["sequence_overlap"]["left_percent"] is None
+    need_cds = summary["cds_overlap"]["left_percent"] is None
+    if need_transcript or need_cds:
+        from .reference_comparison import compare_reference_sequences
+        estimates = compare_reference_sequences(left, right, references or {},
+                                                need_transcript=need_transcript, need_cds=need_cds)
+        if need_transcript:
+            summary["reference_sequence_overlap"] = estimates["transcript"]
+        if need_cds:
+            summary["reference_cds_overlap"] = estimates["cds"]
+
+
 def summarize_transcripts(left: Annotation, right: Annotation, *,
                           genes: GeneResolver | None = None,
-                          sequences: SequenceSource | None = None) -> dict[str, Any]:
-    """Summarize genomic exon structure and, when available, exact transcript identity.
+                          sequences: SequenceSource | None = None,
+                          references: Mapping[str, ReferenceFasta] | None = None) -> dict[str, Any]:
+    """Summarize structure and exact or labeled reference-spliced sequence matches.
 
     Requires an established same-gene identity and valid annotations. Comparisons
     use selected annotated exon boundaries; unsupported or incomplete alignments
@@ -473,8 +491,7 @@ def summarize_transcripts(left: Annotation, right: Annotation, *,
     left_view, _, _ = _view(left)
     right_view, _, _ = _view(right)
     summary = _summarize_transcripts(left, right, left_view, right_view, sequences)
-    summary["sequence_overlap"] = _sequence_overlap(left, right, sequences)
-    summary["cds_overlap"] = _sequence_overlap(left, right, sequences, cds=True)
+    _add_sequence_overlaps(summary, left, right, sequences, references)
     return summary
 
 
@@ -604,8 +621,7 @@ class ComparisonService:
         sequence["left"] = aprovenance
         sequence["right"] = bprovenance
         summary = _summarize_transcripts(a, b, av, bv, self.sequences)
-        summary["sequence_overlap"] = _sequence_overlap(a, b, self.sequences)
-        summary["cds_overlap"] = _sequence_overlap(a, b, self.sequences, cds=True)
+        _add_sequence_overlaps(summary, a, b, self.sequences, self.references)
         return {"status": "ok", "assembly": assembly, "gene": gene,
                 "records": {"left": av, "right": bv}, "structure": structure,
                 "summary": summary, "sequence": sequence}
