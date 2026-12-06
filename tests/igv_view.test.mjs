@@ -29,23 +29,26 @@ function fixture({ response, createBrowser } = {}) {
       }) };
     },
     encodeURIComponent,
+    URLSearchParams,
   };
   vm.runInNewContext(source, context);
   return { view: context.TxDiffIgvView, container, status, calls, removed, requests };
 }
 
 function comparison() {
-  return { assembly: "GRCh38", records: {
-    left: { accession: "ENST00000646891.2", contig: "NC_000007.14", strand: "-", exons: [
-      { start: 1000, end: 1010, coding_unknown: true }, { start: 100, end: 110 },
+  return { assembly: "GRCh38", structure: { comparable: true, complete: true }, records: {
+    left: { accession: "ENST00000646891.2", contig: "NC_000007.14", strand: "-", cds_complete: true, exons: [
+      { start: 1000, end: 1010, coding: [{start: 1000, end: 1006}], utr5: [{start:1006,end:1010}], utr3: [] },
+      { start: 100, end: 110, coding: [{start:104,end:110}], utr5: [], utr3: [{start:100,end:104}] },
     ] },
-    right: { accession: "NM_004333.6", contig: "NC_000007.14", strand: "+", exons: [
-      { start: 102, end: 112 }, { start: 900, end: 910 },
+    right: { accession: "NM_004333.6", contig: "NC_000007.14", strand: "-", cds_complete: true, exons: [
+      { start: 102, end: 112, coding: [{start:104,end:112}], utr5: [], utr3: [{start:102,end:104}] },
+      { start: 1000, end: 1010, coding: [{start:1000,end:1007}], utr5: [{start:1007,end:1010}], utr3: [] },
     ] },
   } };
 }
 
-test("uses an offline IGV reference and two aligned local exon features", async () => {
+test("uses one transcript track, a difference track and only the selected contig", async () => {
   const app = fixture();
   const data = comparison();
   await app.view.render(app.container, app.status, data);
@@ -54,24 +57,122 @@ test("uses an offline IGV reference and two aligned local exon features", async 
   assert.equal(options.loadDefaultGenomes, false);
   assert.equal(options.search, false);
   assert.equal(options.reference.fastaURL, "/api/v1/igv/reference/GRCh38/fasta");
-  assert.equal(options.reference.indexURL, "/api/v1/igv/reference/GRCh38/fai");
+  const index = new URL(options.reference.indexURL, "http://localhost");
+  assert.equal(index.pathname, "/api/v1/igv/reference/GRCh38/fai");
+  assert.deepEqual(index.searchParams.getAll("contig"), ["NC_000007.14"]);
   assert.equal(options.locus, "NC_000007.14:101-1010");
   assert.equal(options.tracks.length, 2);
   assert.equal(options.tracks[0].type, "annotation");
-  assert.equal(options.tracks[0].features[0].strand, "-");
-  assert.equal(options.tracks[0].features[0].exons[0].start, 100);
-  assert.equal(options.tracks[0].features[0].exons[1].start, 1000);
+  const [track, differences] = options.tracks;
+  assert.equal(track.displayMode, "EXPANDED");
+  assert.equal(track.features.length, 2);
+  assert.match(track.features[0].name, /A · ENST/);
+  assert.match(track.features[1].name, /B · NM_/);
+  assert.equal(track.features[0].strand, "-");
+  assert.equal(track.features[0].exons[0].start, 100);
+  assert.equal(track.features[0].exons[0].cdStart, 104);
+  assert.equal(track.features[0].exons[1].start, 1000);
+  assert.equal(track.features[0].exons[1].cdEnd, 1006);
+  assert.equal(track.features[0].popupData(1001)[1].value, "CDS");
+  assert.equal(track.features[0].popupData(1008)[1].value, "5′ UTR");
+  assert.equal(track.features[0].popupData(101)[1].value, "3′ UTR");
+  assert.equal(track.features[0].popupData(101)[2].value, "NC_000007.14:101-104");
+  assert.match(differences.name, /Differences/);
+  assert.ok(differences.features.some((f) => f.name === "A · exon bases only" && f.start === 100 && f.end === 102));
+  assert.ok(differences.features.some((f) => f.name === "B · CDS only" && f.start === 1006 && f.end === 1007));
+  assert.ok(differences.features.some((f) => f.name === "A · 5′ UTR only" && f.start === 1006 && f.end === 1007));
+  assert.ok(differences.features.some((f) => f.name === "A · 3′ UTR only" && f.start === 100 && f.end === 102));
   assert.equal(data.records.left.exons[0].start, 1000); // Do not mutate the comparison result.
-  assert.match(options.tracks[0].name, /exons/);
-  assert.match(app.status.textContent, /uncompressed genomic scale/);
+  assert.match(app.status.textContent, /thick exons are CDS, thin exons are UTR/);
+  assert.match(app.status.textContent, /5′ or 3′ label/);
 });
 
 test("uses separate IGV loci when transcript contigs differ", async () => {
   const app = fixture();
   const data = comparison();
   data.records.right.contig = "NC_000008.11";
+  data.structure.comparable = false;
   await app.view.render(app.container, app.status, data);
-  assert.deepEqual(Array.from(app.calls[0].options.locus), ["NC_000007.14:101-1010", "NC_000008.11:103-910"]);
+  const options = app.calls[0].options;
+  assert.deepEqual(Array.from(options.locus), ["NC_000007.14:101-1010", "NC_000008.11:103-1010"]);
+  assert.deepEqual(new URL(options.reference.indexURL, "http://localhost").searchParams.getAll("contig"),
+                   ["NC_000007.14", "NC_000008.11"]);
+  assert.equal(options.tracks[1].features.length, 0);
+  assert.match(app.status.textContent, /Differences are unavailable/);
+});
+
+test("renders whole UTR exons at half height with strand-specific click labels", async () => {
+  const app = fixture();
+  const data = comparison();
+  data.records.left.strand = data.records.right.strand = "+";
+  data.records.left.exons[0] = { start: 1000, end: 1010, coding: [], utr5: [], utr3: [{start:1000,end:1010}] };
+  data.records.left.exons[1] = { start: 100, end: 110, coding: [], utr5: [{start:100,end:110}], utr3: [] };
+  await app.view.render(app.container, app.status, data);
+  const feature = app.calls[0].options.tracks[0].features[0];
+  assert.equal(feature.exons[0].utr, true);
+  assert.equal(feature.exons[1].utr, true);
+  assert.equal(feature.popupData(105)[1].value, "5′ UTR");
+  assert.equal(feature.popupData(1005)[1].value, "3′ UTR");
+});
+
+test("incomplete or missing classification never claims UTR or CDS differences", async () => {
+  const app = fixture();
+  const data = comparison();
+  const exon = data.records.left.exons[0];
+  exon.coding_unknown = true;
+  exon.utr_unknown = true;
+  data.records.left.cds_complete = false;
+  await app.view.render(app.container, app.status, data);
+  const [transcripts, differences] = app.calls[0].options.tracks;
+  const feature = transcripts.features[0];
+  assert.equal(feature.color, "#7b8794");
+  assert.equal(feature.popupData(1003)[1].value, "Unclassified exon");
+  assert.equal(feature.exons[1].utr, undefined);
+  assert.equal(feature.exons[1].cdStart, undefined);
+  assert.equal(feature.exons[1].cdEnd, undefined);
+  assert.ok(differences.features.some((f) => /exon bases only/.test(f.name)));
+  assert.ok(differences.features.every((f) => !/CDS|UTR/.test(f.name)));
+  assert.match(app.status.textContent, /unclassified exons/);
+  assert.match(app.status.textContent, /CDS and UTR differences are unavailable/);
+});
+
+test("incomplete comparison with individually known exons still suppresses CDS and UTR differences", async () => {
+  const app = fixture();
+  const data = comparison();
+  data.structure.complete = false;
+  await app.view.render(app.container, app.status, data);
+  const differences = app.calls[0].options.tracks[1].features;
+  assert.ok(differences.some((f) => /exon bases only/.test(f.name)));
+  assert.ok(differences.every((f) => !/CDS|UTR/.test(f.name)));
+  assert.match(app.status.textContent, /CDS and UTR differences are unavailable/);
+});
+
+test("identical annotations leave an empty difference track", async () => {
+  const app = fixture();
+  const data = comparison();
+  data.records.right = { ...data.records.left, accession: "NM_004333.6" };
+  await app.view.render(app.container, app.status, data);
+  assert.equal(app.calls[0].options.tracks[1].features.length, 0);
+  assert.match(app.status.textContent, /No projected exon, CDS, or UTR differences were found/);
+});
+
+test("difference track distinguishes a whole exon and a split boundary", async () => {
+  const app = fixture();
+  const data = comparison();
+  data.records.left.exons = [{ start: 100, end: 200, coding: [{start:100,end:200}], utr5: [], utr3: [] }];
+  data.records.right.exons = [
+    { start: 100, end: 150, coding: [{start:100,end:150}], utr5: [], utr3: [] },
+    { start: 150, end: 200, coding: [{start:150,end:200}], utr5: [], utr3: [] },
+    { start: 300, end: 320, coding: [{start:300,end:320}], utr5: [], utr3: [] },
+  ];
+  await app.view.render(app.container, app.status, data);
+  const differences = app.calls[0].options.tracks[1].features;
+  const whole = differences.find((f) => f.name === "B · whole exon only");
+  assert.equal(whole.start, 300);
+  assert.equal(whole.end, 320);
+  const boundary = differences.find((f) => f.name === "B · exon boundary");
+  assert.equal(boundary.start, 150);
+  assert.match(boundary.popupData()[1].value, /Between bases 150 and 151/);
 });
 
 test("reports missing reference, malformed records and remote reference URLs", async () => {

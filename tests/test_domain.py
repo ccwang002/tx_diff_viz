@@ -101,6 +101,11 @@ class ComparisonTests(unittest.TestCase):
         self.assertEqual(view["exons"][0]["utr5"], [])
         self.assertEqual(view["exons"][1]["utr3"], [{"start": 203, "end": 204}])
 
+        empty_gap = annotation(LEFT, [[100, 104, 0, 1, 4, ""], [200, 204, 1, 5, 8, None]])
+        view = ComparisonService(FixtureIndex(empty_gap)).lookup(LEFT)["record"]
+        self.assertTrue(view["exons"][0]["coding_unknown"])
+        self.assertTrue(view["exons"][0]["utr_unknown"])
+
         noncoding = annotation(LEFT, [[100, 104, 0, 1, 4, None]], cds=(None, None))
         view = ComparisonService(FixtureIndex(noncoding)).lookup(LEFT)["record"]
         self.assertFalse(view["cds_complete"])

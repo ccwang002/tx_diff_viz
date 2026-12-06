@@ -218,7 +218,7 @@ def _view(record: Annotation) -> tuple[dict[str, Any], list[tuple[int, int]], bo
 
             low, high = max(c, bounds[0]), min(d, bounds[1])
             if low < high:
-                if gap or b - a != d - c:
+                if gap is not None or b - a != d - c:
                     complete = False
                     exon["coding_unknown"] = True
                 else:
@@ -229,7 +229,7 @@ def _view(record: Annotation) -> tuple[dict[str, Any], list[tuple[int, int]], bo
             for key, low, high in (("utr5", c, min(d, bounds[0])),
                                    ("utr3", max(c, bounds[1]), d)):
                 if low < high:
-                    if gap or b - a != d - c:
+                    if gap is not None or b - a != d - c:
                         exon["utr_unknown"] = True
                     else:
                         exon[key] = _objects([project(low, high)])

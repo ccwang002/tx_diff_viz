@@ -113,9 +113,13 @@ Supply `--reference GRCh38=data/GRCh38.p14.fna` to the server if needed. The
 same applies to GRCh37 with its own matching FASTA. Building the index and
 hashing the FASTA are explicit, potentially long-running local operations.
 The local IGV.js browser requires the indexed reference for the selected build.
-It shows the two exon tracks on the true genomic scale; CDS colors are shown in
-the schematic. The schematic gives exon blocks equal widths, expands small
-features within them and shortens intervening gaps. Shared positions line up,
+It shows both transcripts, including annotated CDS and UTR intervals, in one
+track and their differences in another. Only the input contigs appear in the
+reference selector. IGV draws UTRs thinner than CDS; click an exon to see its
+classification. Unprojectable regions are identified as unknown. The exon
+details also list projected 5′ and 3′ UTR coordinates. The schematic gives
+exon blocks equal widths, expands small features within them and shortens
+intervening gaps. Shared positions line up,
 but widths do not indicate genomic length. Differences are labeled relative
 to the transcript's 5′ and 3′ ends; exact coordinates remain available.
 The bundled IGV.js 3.8.10 is MIT-licensed; its license is in
