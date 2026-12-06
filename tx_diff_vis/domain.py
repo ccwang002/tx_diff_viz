@@ -358,18 +358,80 @@ def _summarize_transcripts(left: Annotation, right: Annotation,
     return summary
 
 
-def _sequence_overlap(left: Annotation, right: Annotation, source: SequenceSource | None) -> dict[str, Any]:
-    """Exact full-transcript identity from the first optimal global alignment."""
-    method = ("Exact transcript sequences; first optimal Biopython global alignment "
+def _annotation_sequence_warnings(record: Annotation, entry: ExactSequence, *, cds: bool) -> list[str]:
+    """Explain when cDOT does not fully describe an independently sourced sequence."""
+    tx = record.transcript
+    build = tx.get("genome_builds", {}).get(record.assembly, {})
+    warnings: list[str] = []
+    if tx.get("partial"):
+        warnings.append(f"{record.accession}: cDOT marks the transcript annotation as partial.")
+    if tx.get("start_codon") is None or tx.get("stop_codon") is None:
+        warnings.append(f"{record.accession}: cDOT does not define CDS and UTR boundaries.")
+    mismatch = build.get("genome_mismatch")
+    if isinstance(mismatch, Mapping):
+        for key in ("transcript", "alignment"):
+            stats = mismatch.get(key)
+            coverage = stats.get("pct_coverage") if isinstance(stats, Mapping) else None
+            if isinstance(coverage, (int, float)) and not isinstance(coverage, bool) and coverage < 100:
+                warnings.append(f"{record.accession}: cDOT reports partial transcript-to-genome coverage.")
+                break
+    exons = sorted(build.get("exons", []), key=lambda exon: exon[2])
+    cursor = 0
+    gaps = False
+    for exon in exons:
+        start, end, _, tx_start, tx_end = exon[:5]
+        gap = exon[5] if len(exon) > 5 else None
+        if gap is not None or end - start != tx_end - tx_start + 1 or tx_start - 1 != cursor:
+            gaps = True
+        cursor = tx_end
+    if gaps:
+        warnings.append(f"{record.accession}: the cDOT alignment contains gaps or unaligned bases.")
+    if exons and cursor != len(entry.sequence):
+        warnings.append(
+            f"{record.accession}: the cDOT alignment ends at transcript position {cursor}, "
+            f"while the exact source sequence has {len(entry.sequence)} bases."
+        )
+    if cds and (entry.cds_start, entry.cds_end) != (tx.get("start_codon"), tx.get("stop_codon")):
+        warnings.append(f"{record.accession}: source-record CDS bounds differ from the cDOT annotation.")
+    return warnings
+
+
+def _count_aligned_identities(first: str, second: str) -> tuple[int | None, str]:
+    """Identical bases in the first bounded global alignment, or an explanation."""
+    if not isinstance(first, str) or not isinstance(second, str):
+        return None, "sequences are unavailable."
+    first, second = first.upper(), second.upper()
+    if not first or not second or (set(first) | set(second)) - set("ACGT"):
+        return None, "sequences contain ambiguous or unavailable bases."
+    if first == second:
+        return len(first), ""
+    if len(first) * len(second) > _MAX_ALIGNMENT_CELLS:
+        return None, f"alignment exceeds the {_MAX_ALIGNMENT_CELLS:,}-cell limit."
+    from Bio.Align import PairwiseAligner
+    # Traceback is memory intensive; concurrent comparisons share a bound.
+    with _ALIGNMENT_LOCK:
+        aligner = PairwiseAligner(mode="global", match_score=2, mismatch_score=-1,
+                                 open_gap_score=-3, extend_gap_score=-1)
+        return aligner.align(first, second)[0].counts().identities, ""
+
+
+def _sequence_overlap(left: Annotation, right: Annotation, source: SequenceSource | None,
+                      *, cds: bool = False) -> dict[str, Any]:
+    """Percent identity of exact full transcripts or independently annotated CDSs."""
+    target = "Source-record CDS" if cds else "Exact transcript"
+    denominator = "source-record CDS" if cds else "full transcript"
+    method = (f"{target} sequences; first optimal Biopython global alignment "
               "(match 2, mismatch -1, gap open -3, gap extend -1). "
-              "Identical A/C/G/T bases divided by each full transcript length.")
+              f"Identical A/C/G/T bases divided by each {denominator} length.")
     result: dict[str, Any] = {"left_percent": None, "right_percent": None,
                               "identical_bases": None, "left_bases": None, "right_bases": None,
-                              "method": method, "reason": ""}
+                              "method": method, "reason": "", "warnings": [],
+                              "left": None, "right": None}
     if source is None:
         result["reason"] = "Exact transcript sequences are not configured."
         return result
     records = [source.lookup(left.accession), source.lookup(right.accession)]
+    inputs = []
     for name, annotation, entry in zip(("left", "right"), (left, right), records):
         if entry is None:
             result["reason"] = f"Exact transcript sequence is unavailable for {annotation.accession}."
@@ -377,28 +439,24 @@ def _sequence_overlap(left: Annotation, right: Annotation, source: SequenceSourc
         if entry.accession != annotation.accession or entry.source.casefold() != annotation.source.casefold():
             result["reason"] = f"Sequence accession or source does not match {annotation.accession}."
             return result
-        if not entry.sequence or set(entry.sequence) - set("ACGT"):
-            result["reason"] = f"Exact transcript sequence for {annotation.accession} contains ambiguous bases."
+        sequence = entry.sequence[entry.cds_start:entry.cds_end] if cds else entry.sequence
+        result[name] = {"accession": entry.accession, "source": entry.source,
+                        "provenance": entry.provenance, "sha256": entry.sha256,
+                        **({"cds_start": entry.cds_start, "cds_end": entry.cds_end} if cds else {})}
+        result["warnings"].extend(_annotation_sequence_warnings(annotation, entry, cds=cds))
+        if not sequence or set(sequence) - set("ACGT"):
+            result["reason"] = f"{target} sequence for {annotation.accession} contains ambiguous or unavailable bases."
             return result
-        result[name + "_bases"] = len(entry.sequence)
-    first, second = records
-    assert first is not None and second is not None
-    if first.sequence == second.sequence:
-        identical = len(first.sequence)
-    elif len(first.sequence) * len(second.sequence) > _MAX_ALIGNMENT_CELLS:
-        result["reason"] = f"Exact transcript alignment exceeds the {_MAX_ALIGNMENT_CELLS:,}-cell limit."
+        inputs.append(sequence)
+        result[name + "_bases"] = len(sequence)
+    first, second = inputs
+    identical, reason = _count_aligned_identities(first, second)
+    if identical is None:
+        result["reason"] = f"{target} {reason}"
         return result
-    else:
-        from Bio.Align import PairwiseAligner
-        # The dynamic-programming traceback is memory intensive. Serialize
-        # alignments so concurrent requests cannot multiply its peak memory.
-        with _ALIGNMENT_LOCK:
-            aligner = PairwiseAligner(mode="global", match_score=2, mismatch_score=-1,
-                                     open_gap_score=-3, extend_gap_score=-1)
-            identical = aligner.align(first.sequence, second.sequence)[0].counts().identities
     result["identical_bases"] = identical
-    result["left_percent"] = 100 * identical / len(first.sequence)
-    result["right_percent"] = 100 * identical / len(second.sequence)
+    result["left_percent"] = 100 * identical / len(first)
+    result["right_percent"] = 100 * identical / len(second)
     return result
 
 
@@ -416,6 +474,7 @@ def summarize_transcripts(left: Annotation, right: Annotation, *,
     right_view, _, _ = _view(right)
     summary = _summarize_transcripts(left, right, left_view, right_view, sequences)
     summary["sequence_overlap"] = _sequence_overlap(left, right, sequences)
+    summary["cds_overlap"] = _sequence_overlap(left, right, sequences, cds=True)
     return summary
 
 
@@ -546,6 +605,7 @@ class ComparisonService:
         sequence["right"] = bprovenance
         summary = _summarize_transcripts(a, b, av, bv, self.sequences)
         summary["sequence_overlap"] = _sequence_overlap(a, b, self.sequences)
+        summary["cds_overlap"] = _sequence_overlap(a, b, self.sequences, cds=True)
         return {"status": "ok", "assembly": assembly, "gene": gene,
                 "records": {"left": av, "right": bv}, "structure": structure,
                 "summary": summary, "sequence": sequence}

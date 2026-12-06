@@ -153,7 +153,7 @@ class ComparisonTests(unittest.TestCase):
         self.assertTrue(summary["cds"]["match"])
         self.assertFalse(summary["utr5"]["match"])
         self.assertTrue(summary["utr3"]["match"])
-        self.assertEqual(set(summary), {"cds", "utr5", "utr3", "sequence_overlap"})
+        self.assertEqual(set(summary), {"cds", "utr5", "utr3", "sequence_overlap", "cds_overlap"})
         self.assertEqual(summary["sequence_overlap"]["left_percent"], 100)
         self.assertAlmostEqual(summary["sequence_overlap"]["right_percent"], 100 * 8 / 9)
         self.assertEqual(summary, summarize_transcripts(self.left, right, sequences=catalog))
@@ -203,7 +203,7 @@ class ComparisonTests(unittest.TestCase):
                 for key in ("cds", "utr5", "utr3"):
                     self.assertIsNone(summary[key]["match"])
                     self.assertIn(reason, summary[key]["reason"])
-                self.assertEqual(set(summary), {"cds", "utr5", "utr3", "sequence_overlap"})
+                self.assertEqual(set(summary), {"cds", "utr5", "utr3", "sequence_overlap", "cds_overlap"})
 
     def test_summary_rejects_unresolved_gene_identity(self):
         right = annotation(RIGHT, [[100, 104, 0, 1, 4, None]], gene=None)
@@ -300,6 +300,82 @@ class ComparisonTests(unittest.TestCase):
                 self.assertAlmostEqual(overlap["right_percent"], right_percent)
                 self.assertIn("global alignment", overlap["method"])
                 self.assertFalse(summary["cds"]["match"])
+
+    def test_exact_percentages_survive_incomplete_cdot_utrs(self):
+        right = annotation(RIGHT, [[100, 104, 0, 1, 4, None], [200, 204, 1, 5, 8, None]])
+        right.transcript["partial"] = True
+        catalog = SequenceCatalog([exact(LEFT, "AACCGGTT"), exact(RIGHT, "AACCGGTTAAA")])
+        result = ComparisonService(FixtureIndex(self.left, right), catalog).compare(LEFT, RIGHT)
+        transcript = result["summary"]["sequence_overlap"]
+        cds = result["summary"]["cds_overlap"]
+        self.assertEqual((transcript["identical_bases"], transcript["left_bases"], transcript["right_bases"]),
+                         (8, 8, 11))
+        self.assertEqual(transcript["left_percent"], 100)
+        self.assertAlmostEqual(transcript["right_percent"], 100 * 8 / 11)
+        self.assertTrue(any("partial" in warning for warning in transcript["warnings"]))
+        self.assertTrue(any("alignment ends" in warning for warning in transcript["warnings"]))
+        self.assertEqual((cds["left_percent"], cds["right_percent"]), (100, 100))
+        self.assertTrue(any("partial" in warning for warning in cds["warnings"]))
+        self.assertEqual(cds["right"]["provenance"], "synthetic fixture")
+        self.assertEqual(cds["right"]["cds_start"], 1)
+        # The existing exact cDOT-compatible CDS status remains conservative.
+        self.assertEqual(result["sequence"]["status"], "unknown")
+
+    def test_source_cds_comparison_warns_about_cdot_bounds_mismatch(self):
+        right = annotation(RIGHT, [[100, 104, 0, 1, 4, None], [200, 204, 1, 5, 8, None]], cds=(0, 6))
+        catalog = SequenceCatalog([exact(LEFT, "AACCGGTT"), exact(RIGHT, "AACCGGTT")])
+        result = ComparisonService(FixtureIndex(self.left, right), catalog).compare(LEFT, RIGHT)
+        self.assertEqual(result["sequence"]["status"], "unknown")
+        self.assertEqual(result["summary"]["cds_overlap"]["identical_bases"], 6)
+        self.assertEqual(result["summary"]["cds_overlap"]["right_percent"], 100)
+        self.assertTrue(any("bounds differ" in warning for warning in result["summary"]["cds_overlap"]["warnings"]))
+        self.assertIn("source-record CDS", result["summary"]["cds_overlap"]["method"])
+
+    def test_exact_sequences_remain_comparable_without_cdot_cds_or_utrs(self):
+        missing = annotation(LEFT, [[100, 104, 0, 1, 4, None], [200, 204, 1, 5, 8, None]],
+                             cds=(None, None))
+        catalog = SequenceCatalog([exact(LEFT, "AACCGGTT"), exact(RIGHT, "AACCGGTT")])
+        result = ComparisonService(FixtureIndex(missing, self.right), catalog).compare(LEFT, RIGHT)
+        self.assertEqual(result["summary"]["sequence_overlap"]["left_percent"], 100)
+        self.assertEqual(result["summary"]["cds_overlap"]["left_percent"], 100)
+        self.assertTrue(any("does not define CDS and UTR" in warning
+                            for warning in result["summary"]["sequence_overlap"]["warnings"]))
+        self.assertTrue(any("bounds differ" in warning for warning in result["summary"]["cds_overlap"]["warnings"]))
+        self.assertEqual(result["sequence"]["status"], "unknown")
+
+    def test_cds_percentages_use_cds_lengths_for_substitutions_and_insertions(self):
+        cases = (("AATCGGTT", (1, 7), 5, 6, 6),
+                 ("AACCCGGTT", (1, 8), 6, 6, 7))
+        for bases, bounds, matches, left_length, right_length in cases:
+            with self.subTest(bases=bases):
+                catalog = SequenceCatalog([exact(LEFT, "AACCGGTT"), exact(RIGHT, bases, bounds)])
+                result = summarize_transcripts(self.left, self.right, sequences=catalog)["cds_overlap"]
+                self.assertEqual((result["identical_bases"], result["left_bases"], result["right_bases"]),
+                                 (matches, left_length, right_length))
+                self.assertAlmostEqual(result["left_percent"], 100 * matches / left_length)
+                self.assertAlmostEqual(result["right_percent"], 100 * matches / right_length)
+
+    def test_cds_percentages_do_not_require_unambiguous_utr_sequence(self):
+        catalog = SequenceCatalog([exact(LEFT, "NACCGGTN"), exact(RIGHT, "AACCGGTT")])
+        result = summarize_transcripts(self.left, self.right, sequences=catalog)
+        self.assertIsNone(result["sequence_overlap"]["left_percent"])
+        self.assertIn("ambiguous", result["sequence_overlap"]["reason"])
+        self.assertEqual(result["cds_overlap"]["left_percent"], 100)
+        self.assertEqual(result["cds_overlap"]["right_percent"], 100)
+
+    def test_cds_percentage_reports_missing_wrong_source_and_alignment_limit(self):
+        wrong = ExactSequence(RIGHT, "AACCGGTT", 1, 7, "Ensembl", "fixture",
+                              hashlib.sha256(b"AACCGGTT").hexdigest())
+        cases = (([exact(LEFT, "AACCGGTT")], "unavailable"),
+                 ([exact(LEFT, "AACCGGTT"), wrong], "source"),
+                 ([exact(LEFT, "A" * 9000, (0, 9000)),
+                   exact(RIGHT, "A" * 8999 + "C", (0, 9000))], "limit"))
+        for entries, reason in cases:
+            with self.subTest(reason=reason):
+                result = summarize_transcripts(self.left, self.right, sequences=SequenceCatalog(entries))["cds_overlap"]
+                self.assertIsNone(result["left_percent"])
+                self.assertIsNone(result["right_percent"])
+                self.assertIn(reason, result["reason"])
 
     def test_sequence_percent_is_unknown_for_missing_ambiguous_or_over_limit_data(self):
         cases = (([exact(LEFT, "AACCGGTT")], "unavailable"),
