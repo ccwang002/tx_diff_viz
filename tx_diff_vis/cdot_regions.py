@@ -147,6 +147,7 @@ class CdotRegionIndex:
 
     def __init__(self, database: str | Path, sidecar: str | Path):
         source = Path(database).expanduser().resolve(strict=True)
+        self._source = source
         uri = Path(sidecar).expanduser().resolve(strict=True).as_uri() + "?mode=ro"
         self._conn = sqlite3.connect(uri, uri=True)
         self._conn.row_factory = sqlite3.Row
@@ -157,7 +158,8 @@ class CdotRegionIndex:
                 raise CdotIndexError("Unsupported cDOT region-index format.")
             row = self._conn.execute(
                 "SELECT value FROM metadata WHERE key='source_identity'").fetchone()
-            if row is None or json.loads(row[0]) != _identity(source):
+            self._source_identity = json.loads(row[0]) if row is not None else None
+            if self._source_identity != _identity(source):
                 raise CdotIndexError("The region index does not match the current cDOT database.")
         except BaseException:
             self._conn.close()
@@ -172,13 +174,23 @@ class CdotRegionIndex:
     def __exit__(self, *exc: object) -> None:
         self.close()
 
+    def _verify_source(self) -> None:
+        if _identity(self._source) != self._source_identity:
+            raise CdotIndexError("The region index does not match the current cDOT database.")
+
     def overlapping(self, assembly: str, contig: str, start: int, end: int) -> Iterator[sqlite3.Row]:
-        """Yield placements with start <= end and stop > start (cDOT region semantics)."""
+        """Yield placements with start <= end and stop > start (cDOT region semantics).
+
+        Callers must discard already yielded rows if a later staleness check
+        raises: streaming cannot retract results after a database change.
+        """
         if type(start) is not int or type(end) is not int or not 0 <= start <= end <= _MAX_COORD:
             raise ValueError("Region must have nonnegative ordered 32-bit integer coordinates.")
+        self._verify_source()
         row = self._conn.execute("SELECT id FROM contigs WHERE assembly=? AND contig=?",
                                  (assembly, contig)).fetchone()
         if row is None:
+            self._verify_source()
             return
         contig_id = row[0]
         yield from self._conn.execute("""
@@ -187,3 +199,4 @@ class CdotRegionIndex:
             WHERE s.contig_min<=? AND s.contig_max>=? AND s.start<=? AND s.stop>?
             ORDER BY p.accession,p.source_id,p.kind,p.alignment_index
         """, (contig_id, contig_id, end, start))
+        self._verify_source()

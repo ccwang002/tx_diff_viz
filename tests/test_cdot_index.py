@@ -3,6 +3,7 @@ from __future__ import annotations
 import gzip
 import hashlib
 import json
+import os
 import shutil
 import tracemalloc
 import unittest
@@ -353,6 +354,24 @@ class CdotIndexTests(unittest.TestCase):
         self.assertEqual(before, target.read_bytes())
         self.assertFalse(sidecar.exists())
         self.assertFalse(list(ROOT.glob("." + sidecar.name + ".*.building*")))
+
+    def test_open_region_handle_detects_later_source_changes(self) -> None:
+        for change_during_query in (False, True):
+            with self.subTest(change_during_query=change_during_query):
+                source = self.write_json(f"changing-{change_during_query}.json.gz",
+                                         document(transcript("NM_000001.2")))
+                database = self.path(f"changing-{change_during_query}.sqlite")
+                sidecar = self.path(f"changing-{change_during_query}-regions.sqlite")
+                build_index(database, [CdotSource(source, "RefSeq")])
+                build_region_index(database, sidecar)
+                with CdotRegionIndex(database, sidecar) as regions:
+                    results = regions.overlapping("GRCh38", "NC_000007.14", 100, 500)
+                    if change_during_query:
+                        self.assertEqual(next(results)["accession"], "NM_000001.2")
+                    stat = database.stat()
+                    os.utime(database, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000_000))
+                    with self.assertRaisesRegex(CdotIndexError, "does not match"):
+                        list(results)
 
     def test_region_sidecar_rejects_identical_copied_database(self) -> None:
         source = self.write_json("region-copy.json.gz", document(transcript("NM_000001.2")))
