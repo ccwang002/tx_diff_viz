@@ -263,6 +263,14 @@ def _summary_parts(record: Annotation, source: SequenceSource | None
         return None, "A coding region is unavailable or the transcript is noncoding.", ""
     if tx.get("partial"):
         return None, "A transcript is annotated as partial.", ""
+    partial_coverage = False
+    mismatch = build.get("genome_mismatch")
+    if isinstance(mismatch, Mapping):
+        for field in ("transcript", "alignment"):
+            statistics = mismatch.get(field)
+            coverage = statistics.get("pct_coverage") if isinstance(statistics, Mapping) else None
+            if isinstance(coverage, (int, float)) and not isinstance(coverage, bool) and coverage < 100:
+                partial_coverage = True
     exons = sorted(build["exons"], key=lambda exon: exon[2])
     cursor = 0
     for exon in exons:
@@ -284,6 +292,11 @@ def _summary_parts(record: Annotation, source: SequenceSource | None
         tail = "unaligned"
     else:
         tail = "verified"
+    if partial_coverage and tail != "unaligned":
+        # Exon transcript offsets above start at one and are contiguous, and
+        # span the CDS. A coverage shortfall therefore leaves the 3′ end
+        # uncertain without invalidating the projected CDS and 5′ UTR.
+        tail = "partial_coverage"
     ranges = {"utr5": (0, cds_start), "cds": (cds_start, cds_end), "utr3": (cds_end, cursor)}
     parts: dict[str, list[tuple[int, int]]] = {key: [] for key in ranges}
     for start, end, _, tx_start, tx_end, *_ in exons:
@@ -317,14 +330,26 @@ def _summarize_transcripts(left: Annotation, right: Annotation,
 
     if reason:
         unknown = {"match": None, "reason": reason}
-        return {"cds": dict(unknown), "utr5": dict(unknown), "utr3": dict(unknown)}
+        return {"cds": dict(unknown), "utr5": dict(unknown),
+                "utr3": {**unknown, "end_verified": False}}
     assert left_parts is not None and right_parts is not None
     summary: dict[str, Any] = {}
     for key in ("cds", "utr5", "utr3"):
-        if key == "utr3" and (left_tail != "verified" or right_tail != "verified"):
-            tail_reason = ("A transcript has unaligned 3′ sequence." if "unaligned" in (left_tail, right_tail)
-                           else "A matching exact sequence is unavailable to verify the 3′ transcript end.")
-            summary[key] = {"match": None, "reason": tail_reason}
+        if key == "utr3":
+            if "unaligned" in (left_tail, right_tail):
+                summary[key] = {"match": None, "end_verified": False,
+                                "reason": "A transcript has unaligned 3′ sequence."}
+            elif "partial_coverage" in (left_tail, right_tail):
+                summary[key] = {"match": None, "end_verified": False,
+                                "reason": "The source reports partial transcript-to-genome coverage."}
+            else:
+                match = left_parts[key] == right_parts[key]
+                verified = left_tail == right_tail == "verified"
+                status = "match" if match else "differ"
+                reason = f"Projected cDOT 3′ UTR exon intervals and boundaries {status}."
+                if not verified:
+                    reason += " Transcript ends are unverified against exact sequences."
+                summary[key] = {"match": match, "reason": reason, "end_verified": verified}
             continue
         match = left_parts[key] == right_parts[key]
         summary[key] = {"match": match,

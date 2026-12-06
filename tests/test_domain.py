@@ -218,13 +218,51 @@ class ComparisonTests(unittest.TestCase):
         self.assertIsNone(summary["cds"]["match"])
         self.assertIn("partial", summary["cds"]["reason"])
 
+    def test_partial_coverage_leaves_cds_and_5prime_available_but_3prime_unknown(self):
+        for kind in ("alignment", "transcript"):
+            with self.subTest(kind=kind):
+                right = annotation(RIGHT, [[100, 104, 0, 1, 4, None], [200, 204, 1, 5, 8, None]],
+                                   genome_mismatch={kind: {"pct_coverage": 99.5}})
+                summary = summarize_transcripts(self.left, right)
+                self.assertTrue(summary["cds"]["match"])
+                self.assertTrue(summary["utr5"]["match"])
+                self.assertIsNone(summary["utr3"]["match"])
+                self.assertIn("partial", summary["utr3"]["reason"])
+                self.assertFalse(summary["utr3"]["end_verified"])
+        complete = annotation(RIGHT, [[100, 104, 0, 1, 4, None], [200, 204, 1, 5, 8, None]],
+                              genome_mismatch={"alignment": {"pct_coverage": 100}})
+        self.assertTrue(summarize_transcripts(self.left, complete)["utr3"]["match"])
+        different_5prime = annotation(
+            RIGHT, [[99, 104, 0, 1, 5, None], [200, 204, 1, 6, 9, None]],
+            cds=(2, 8), genome_mismatch={"alignment": {"pct_coverage": 99.5}})
+        summary = summarize_transcripts(self.left, different_5prime)
+        self.assertTrue(summary["cds"]["match"])
+        self.assertFalse(summary["utr5"]["match"])
+        self.assertIsNone(summary["utr3"]["match"])
+
+    def test_utr3_annotations_can_be_compared_without_exact_sequences(self):
+        same = annotation(RIGHT, [[100, 104, 0, 1, 4, None], [200, 204, 1, 5, 8, None]])
+        different = annotation(RIGHT, [[100, 104, 0, 1, 4, None], [200, 205, 1, 5, 9, None]])
+        for right, expected in ((same, True), (different, False)):
+            with self.subTest(expected=expected):
+                summary = summarize_transcripts(self.left, right)
+                self.assertEqual(summary["utr3"]["match"], expected)
+                self.assertFalse(summary["utr3"]["end_verified"])
+                self.assertIn("cDOT", summary["utr3"]["reason"])
+                self.assertIn("unverified", summary["utr3"]["reason"])
+                self.assertIsNone(summary["sequence_overlap"]["left_percent"])
+
     def test_summary_handles_unknown_and_unaligned_transcript_ends(self):
         right = annotation(RIGHT, [[100, 104, 0, 1, 4, None], [200, 204, 1, 5, 8, None]])
         missing = summarize_transcripts(self.left, right)
         self.assertTrue(missing["cds"]["match"])
         self.assertTrue(missing["utr5"]["match"])
-        self.assertIsNone(missing["utr3"]["match"])
-        self.assertIn("unavailable", missing["utr3"]["reason"])
+        self.assertTrue(missing["utr3"]["match"])
+        self.assertFalse(missing["utr3"]["end_verified"])
+        self.assertIn("unverified", missing["utr3"]["reason"])
+
+        verified = SequenceCatalog([exact(LEFT, "AACCGGTT"), exact(RIGHT, "AACCGGTT")])
+        self.assertTrue(summarize_transcripts(self.left, right, sequences=verified)["utr3"]["end_verified"])
 
         catalog = SequenceCatalog([exact(LEFT, "AACCGGTT"), exact(RIGHT, "AACCGGTTA")])
         trailing = summarize_transcripts(self.left, right, sequences=catalog)
@@ -232,6 +270,7 @@ class ComparisonTests(unittest.TestCase):
         self.assertTrue(trailing["utr5"]["match"])
         self.assertIsNone(trailing["utr3"]["match"])
         self.assertIn("unaligned", trailing["utr3"]["reason"])
+        self.assertFalse(trailing["utr3"]["end_verified"])
 
         shorter = SequenceCatalog([exact(LEFT, "AACCGGTT"), exact(RIGHT, "AACCGGT")])
         inconsistent = summarize_transcripts(self.left, right, sequences=shorter)
@@ -243,8 +282,9 @@ class ComparisonTests(unittest.TestCase):
                                      hashlib.sha256(b"AACCGGTT").hexdigest())
         catalog = SequenceCatalog([exact(LEFT, "AACCGGTT"), wrong_source])
         untrusted = summarize_transcripts(self.left, right, sequences=catalog)
-        self.assertIsNone(untrusted["utr3"]["match"])
-        self.assertIn("unavailable", untrusted["utr3"]["reason"])
+        self.assertTrue(untrusted["utr3"]["match"])
+        self.assertFalse(untrusted["utr3"]["end_verified"])
+        self.assertIn("unverified", untrusted["utr3"]["reason"])
 
     def test_summary_compares_exact_transcript_sequences_separately(self):
         cases = (("AACCGGTT", "AACCGGTT", 8, 100, 100),
