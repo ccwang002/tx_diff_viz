@@ -137,10 +137,9 @@ print(result["summary"])
 
 The shared `summarize_transcripts(left_annotation, right_annotation, sequences=...)`
 function is also available from `tx_diff_vis`. Its summary compares CDS and
-UTR exon intervals and boundaries. Genomic exon overlap is the shared exon
-bases divided by each transcript's annotated exon bases. Exact transcript
-sequence matching is calculated separately, using identical bases in the first
-optimal global alignment divided by each full transcript sequence length.
+UTR exon intervals and boundaries. Exact transcript sequence matching uses
+identical bases in the first optimal global alignment divided by each full
+transcript sequence length.
 The sequence alignment uses scores of 2 for a match, −1 for a mismatch, −3
 to open a gap and −1 to extend it, with a 75-million-cell limit. Missing,
 ambiguous or incomplete input is reported as unknown with a reason.
@@ -174,7 +173,10 @@ can be supplied as `sequences=["a.json", "b.json"]` in Python or repeated
 ```
 
 Omit options for data not available locally. Open `http://127.0.0.1:8000/` for
-the UI and `/docs` for the FastAPI documentation. Endpoints include
+the UI and `/docs` for the FastAPI documentation. The example buttons fill
+and compare the BRAF isoforms, MANE pair, or Ensembl version history on GRCh38;
+the annotations must be available locally, and sequence catalogs enable exact
+sequence results. Endpoints include
 `/api/v1/transcripts/{accession}`, `/api/v1/compare`, and
 `/api/v1/reference`. Coordinates in JSON are zero-based, half-open; the UI
 ruler is one-based, inclusive. Transcript lookup returns placement keys;

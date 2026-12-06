@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import vm from "node:vm";
 
 const source = await readFile(new URL("../tx_diff_vis/static/simple.js", import.meta.url), "utf8");
+const html = await readFile(new URL("../tx_diff_vis/static/simple.html", import.meta.url), "utf8");
 
 class Element {
   constructor(tag = "div") {
@@ -51,6 +52,7 @@ function fixture(fetch, igv = undefined) {
   return {
     document,
     submit() { return document.getElementById("compare-form").listeners.submit({ preventDefault() {} }); },
+    example(id) { return document.getElementById(id).listeners.click(); },
     get result() { return document.getElementById("result"); },
     get summary() { return document.getElementById("summary"); },
     get tracks() { return document.getElementById("tracks"); },
@@ -116,7 +118,7 @@ test("fetches encoded exact versions and renders two aligned tracks with CDS and
   assert.match(app.tracks.textContent, /shortened.*not to scale/);
 });
 
-test("summarizes CDS, UTRs and the genomic exon overlap percentages", async () => {
+test("summarizes CDS, UTRs and exact transcript sequence match", async () => {
   const data = comparison();
   data.summary = {
     cds: { match: true }, utr5: { match: false }, utr3: { match: null, reason: "partial CDS projection" },
@@ -130,8 +132,7 @@ test("summarizes CDS, UTRs and the genomic exon overlap percentages", async () =
   assert.match(app.summary.textContent, /CDS exon definitions: match/);
   assert.match(app.summary.textContent, /5′ UTR definitions: different/);
   assert.match(app.summary.textContent, /3′ UTR definitions: unknown — partial CDS projection/);
-  assert.match(app.summary.textContent, /Genomic exon overlap: A 80% \(80 \/ 100 bases\); B 66\.67% \(80 \/ 120 bases\)/);
-  assert.match(app.summary.textContent, /not sequence identity/);
+  assert.doesNotMatch(app.summary.textContent, /Genomic exon overlap/);
   assert.match(app.summary.textContent, /Exact transcript sequence match: A 99\.5% \(199 \/ 200 bases\); B 98\.51% \(199 \/ 202 bases\)/);
   assert.match(app.summary.textContent, /global alignment divided by each full transcript sequence length/);
 });
@@ -146,10 +147,50 @@ test("shows unavailable summary fields as unknown rather than assuming a match",
   assert.match(app.summary.textContent, /CDS exon definitions: unknown/);
   assert.match(app.summary.textContent, /5′ UTR definitions: unknown — missing data/);
   assert.match(app.summary.textContent, /3′ UTR definitions: unknown/);
-  assert.match(app.summary.textContent, /Genomic exon overlap: A unknown; B unknown/);
-  assert.match(app.summary.textContent, /no common axis/);
+  assert.doesNotMatch(app.summary.textContent, /Genomic exon overlap/);
   assert.match(app.summary.textContent, /Exact transcript sequence match: A unknown; B unknown/);
   assert.match(app.summary.textContent, /exact transcript sequence unavailable/);
+});
+
+test("example buttons fill accessions and compare on GRCh38 without another submit", async () => {
+  const requests = [];
+  const app = fixture(async (url) => { requests.push(url); return response(comparison()); });
+  assert.equal(requests.length, 0);
+  const examples = [
+    ["example-braf-isoforms", "ENST00000646891.2", "NM_001354609.2"],
+    ["example-braf-mane", "ENST00000646891.2", "NM_004333.6"],
+    ["example-braf-versions", "ENST00000646891.1", "ENST00000646891.2"],
+  ];
+  for (const [id, left, right] of examples) {
+    assert.match(html, new RegExp(`<button id="${id}" type="button">`));
+    app.document.getElementById("assembly").value = "GRCh37";
+    await app.example(id);
+    assert.equal(app.document.getElementById("left").value, left);
+    assert.equal(app.document.getElementById("right").value, right);
+    assert.equal(app.document.getElementById("assembly").value, "GRCh38");
+    const query = new URL(requests.at(-1), "http://localhost").searchParams;
+    assert.equal(query.get("left"), left);
+    assert.equal(query.get("right"), right);
+    assert.equal(query.get("assembly"), "GRCh38");
+  }
+  assert.equal(requests.length, examples.length);
+  assert.match(html, /role="group" aria-label="Example comparisons"/);
+  assert.match(html, /require local BRAF annotations/);
+});
+
+test("an example supersedes a pending manual comparison", async () => {
+  let resolveFirst;
+  let count = 0;
+  const app = fixture(() => ++count === 1
+    ? new Promise((resolve) => { resolveFirst = resolve; })
+    : Promise.resolve(response(comparison())));
+  const first = app.submit();
+  await app.example("example-braf-mane");
+  resolveFirst(response({ detail: { message: "stale error" } }, 400));
+  await first;
+  assert.equal(app.error.hidden, true);
+  assert.equal(app.result.hidden, false);
+  assert.equal(app.document.getElementById("right").value, "NM_004333.6");
 });
 
 test("independent axes, bounded navigation, and reset", async () => {

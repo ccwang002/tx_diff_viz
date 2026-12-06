@@ -235,8 +235,8 @@ print(result["sequence"]["status"])
 
 Provide a reusable high-level summary in the Python comparison result and UI:
 whether CDS exon definitions, 5′ UTR definitions and 3′ UTR definitions match,
-plus genomic exon-overlap percentages and exact transcript-sequence matching
-percentages for each transcript when available. Define the denominators and
+plus exact transcript-sequence matching percentages for each transcript when
+available. Define the denominators and
 the sequence alignment method explicitly. Incomplete or incompatible
 annotation and unavailable or unsafe-to-align exact sequences must produce an
 unknown result with a reason; no sequence equality may be inferred from genomic
@@ -262,7 +262,8 @@ records, different/unresolved genes and missing reference data. Do not return a
 successful-looking empty comparison. Internally use 0-based half-open ranges;
 label the browser ruler as 1-based inclusive and convert only at its boundary.
 
-The page has two accession fields, a build selector, a compare button, a
+The page has two accession fields, a build selector, selectable example pairs,
+a compare button, a
 same-gene/provenance summary, two strand-aware exon/CDS tracks on the same
 genomic axis, a difference legend and a compact sequence-status panel.
 Highlight common and unique coding spans; make UTRs distinct. At close zoom,
@@ -324,12 +325,11 @@ integration, acceptance and final cleanup coordinated; avoid overlapping edits.
   The `.1`/`.2` annotations have equal coding structure in GRCh38, but their
   exact CDS sequence comparison remains unknown until `.1` sequence is loaded.
 - The high-level summary reports different CDS exon definitions, matching
-  5′ UTR and different 3′ UTR for the requested GRCh38 pair. The aligned-exon
-  overlap is 2,507 of 6,459 bases for the Ensembl record and 2,507 of 9,687
-  for the RefSeq record. The specified global sequence alignment has 5,554
-  identical bases, giving 85.99% and 57.33% respectively; this is a separate
-  measure from genomic overlap. The MANE control reports matching CDS and UTR
-  definitions and 100% for both measures.
+  5′ UTR and different 3′ UTR for the requested GRCh38 pair. The specified
+  global sequence alignment has 5,554 identical bases, giving 85.99% and
+  57.33% for the full Ensembl and RefSeq transcript sequences respectively.
+  The MANE control reports matching CDS and UTR definitions and 100% sequence
+  matching for both transcripts.
 - Focused tests cover exact versions, ambiguous IDs and placements, distinct
   and unresolved genes, both strands, exon junctions, CDS boundaries and stop
   convention, gapped/unaligned exons, mismatches, missing FASTA or sequence,

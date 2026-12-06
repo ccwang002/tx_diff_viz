@@ -15,6 +15,10 @@ h3 { font-size: 1.05rem; }
 .eyebrow { font-size: .75rem; font-weight: 700; letter-spacing: .1em; color: #315a7d; }
 .panel { background: white; border: 1px solid #d5e0e9; border-radius: .6rem; padding: 1.25rem; margin-bottom: 1rem; }
 .form-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(8rem, .5fr) auto; gap: .75rem; align-items: end; }
+.examples { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin: 1rem 0 .45rem; }
+.examples-label { font-weight: 600; }
+.examples button { background: white; color: #174b73; padding: .4rem .6rem; }
+.examples button:hover { background: #e7f0f6; }
 label { display: grid; gap: .3rem; font-weight: 600; }
 input, select, button { font: inherit; border-radius: .3rem; }
 input, select { min-width: 0; width: 100%; padding: .6rem; border: 1px solid #8494a2; background: white; color: inherit; }

@@ -192,28 +192,21 @@
         ? ` — ${result.reason}` : ".";
       section.append(element("p", `${label}: ${status}${reason}`, "summary-line"));
     }
-    const overlap = overview.exon_overlap && typeof overview.exon_overlap === "object"
-      ? overview.exon_overlap : {};
     function percentage(value) {
       if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > 100) return "unknown";
       const rounded = value > 0 && value < 0.01 ? "<0.01" : value < 100 && value > 99.99 ? ">99.99"
         : value.toLocaleString("en-US", { maximumFractionDigits: 2 });
       return `${rounded}%`;
     }
-    function overlapPercentage(value, shared, total) {
+    function sequencePercentage(value, shared, total) {
       if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > 100 || total === 0) return "unknown";
       const counts = Number.isSafeInteger(shared) && Number.isSafeInteger(total) &&
         shared >= 0 && total > 0 && shared <= total ? ` (${shared.toLocaleString("en-US")} / ${total.toLocaleString("en-US")} bases)` : "";
       return `${percentage(value)}${counts}`;
     }
-    section.append(element("p", `Genomic exon overlap: A ${overlapPercentage(overlap.left_percent, overlap.shared_bases, overlap.left_bases)}; B ${overlapPercentage(overlap.right_percent, overlap.shared_bases, overlap.right_bases)}.`, "summary-line"));
-    section.append(element("p", "Each percentage is shared genomic exon bases divided by that transcript’s annotated aligned exon bases; this is not sequence identity.", "hint"));
-    if (typeof overlap.reason === "string" && overlap.reason) {
-      section.append(element("p", overlap.reason, "hint"));
-    }
     const sequence = overview.sequence_overlap && typeof overview.sequence_overlap === "object"
       ? overview.sequence_overlap : {};
-    section.append(element("p", `Exact transcript sequence match: A ${overlapPercentage(sequence.left_percent, sequence.identical_bases, sequence.left_bases)}; B ${overlapPercentage(sequence.right_percent, sequence.identical_bases, sequence.right_bases)}.`, "summary-line"));
+    section.append(element("p", `Exact transcript sequence match: A ${sequencePercentage(sequence.left_percent, sequence.identical_bases, sequence.left_bases)}; B ${sequencePercentage(sequence.right_percent, sequence.identical_bases, sequence.right_bases)}.`, "summary-line"));
     section.append(element("p", "Matching bases in a global alignment divided by each full transcript sequence length.", "hint"));
     if ((sequence.left_percent == null || sequence.right_percent == null) &&
         typeof sequence.reason === "string" && sequence.reason) {
@@ -584,8 +577,7 @@
     }
   }
 
-  form.addEventListener("submit", async (event) => {
-    event.preventDefault();
+  async function compare() {
     const number = ++requestNumber;
     if (globalThis.TxDiffIgvView) {
       globalThis.TxDiffIgvView.clear(document.getElementById("igv-browser"),
@@ -636,5 +628,23 @@
     } catch (failure) {
       showError("The server returned an invalid comparison response.");
     }
+  }
+
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    return compare();
   });
+
+  for (const [id, left, right] of [
+    ["example-braf-isoforms", "ENST00000646891.2", "NM_001354609.2"],
+    ["example-braf-mane", "ENST00000646891.2", "NM_004333.6"],
+    ["example-braf-versions", "ENST00000646891.1", "ENST00000646891.2"],
+  ]) {
+    document.getElementById(id).addEventListener("click", () => {
+      document.getElementById("left").value = left;
+      document.getElementById("right").value = right;
+      document.getElementById("assembly").value = "GRCh38";
+      return compare();
+    });
+  }
 })();
