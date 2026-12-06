@@ -171,30 +171,38 @@ test("labels matching or different 3′ UTR annotations when transcript ends are
   assert.doesNotMatch(app.summary.textContent, /Verified ends/);
 });
 
-test("example buttons fill accessions and compare on GRCh38 without another submit", async () => {
+test("example buttons fill accessions and selected build, then compare immediately", async () => {
   const requests = [];
   const app = fixture(async (url) => { requests.push(url); return response(comparison()); });
   assert.equal(requests.length, 0);
   const examples = [
-    ["example-braf-isoforms", "ENST00000646891.2", "NM_001354609.2"],
-    ["example-braf-mane", "ENST00000646891.2", "NM_004333.6"],
-    ["example-idh1-versions", "ENST00000345146.7", "ENST00000345146.6"],
+    ["example-braf-isoforms", "ENST00000646891.2", "NM_001354609.2", "GRCh38", "BRAF isoforms"],
+    ["example-braf-mane", "ENST00000646891.2", "NM_004333.6", "GRCh38", "BRAF MANE pair"],
+    ["example-idh1-versions", "ENST00000345146.7", "ENST00000345146.6", "GRCh38", "IDH1 version history"],
+    ["example-vegfa-skipping", "NM_001025366.3", "NM_001025368.3", "GRCh38", "VEGFA · exon skipping · GRCh38"],
+    ["example-apoe-utr", "NM_000041.4", "NM_001302689.2", "GRCh38", "APOE · 5′ UTR difference · GRCh38"],
+    ["example-apoe-utr3", "NM_001302689.1", "NM_001302689.2", "GRCh38", "APOE · 3′ UTR version change · GRCh38"],
+    ["example-bcl2-isoforms", "NM_000633.3", "NM_000657.3", "GRCh37", "BCL2 · isoforms · GRCh37"],
+    ["example-tp53-partial", "NM_000546.2", "ENST00000269305.8", "GRCh38", "TP53 · incomplete alignment · GRCh38"],
   ];
-  for (const [id, left, right] of examples) {
-    assert.match(html, new RegExp(`<button id="${id}" type="button">`));
-    app.document.getElementById("assembly").value = "GRCh37";
+  for (const [id, left, right, assembly, label] of examples) {
+    assert.ok(html.includes(`<button id="${id}" type="button">${label}</button>`));
+    app.document.getElementById("assembly").value = assembly === "GRCh37" ? "GRCh38" : "GRCh37";
     await app.example(id);
     assert.equal(app.document.getElementById("left").value, left);
     assert.equal(app.document.getElementById("right").value, right);
-    assert.equal(app.document.getElementById("assembly").value, "GRCh38");
+    assert.equal(app.document.getElementById("assembly").value, assembly);
     const query = new URL(requests.at(-1), "http://localhost").searchParams;
     assert.equal(query.get("left"), left);
     assert.equal(query.get("right"), right);
-    assert.equal(query.get("assembly"), "GRCh38");
+    assert.equal(query.get("assembly"), assembly);
   }
   assert.equal(requests.length, examples.length);
   assert.match(html, /role="group" aria-label="Example comparisons"/);
+  assert.match(html, /<details class="more-examples">\s*<summary>Explore 5 more examples<\/summary>/);
+  assert.match(html, /role="group" aria-label="More example comparisons"/);
   assert.match(html, /require local cDOT annotations/);
+  assert.match(html, /exact sequences may be unavailable/);
 });
 
 test("an example supersedes a pending manual comparison", async () => {
@@ -204,12 +212,13 @@ test("an example supersedes a pending manual comparison", async () => {
     ? new Promise((resolve) => { resolveFirst = resolve; })
     : Promise.resolve(response(comparison())));
   const first = app.submit();
-  await app.example("example-braf-mane");
+  await app.example("example-bcl2-isoforms");
   resolveFirst(response({ detail: { message: "stale error" } }, 400));
   await first;
   assert.equal(app.error.hidden, true);
   assert.equal(app.result.hidden, false);
-  assert.equal(app.document.getElementById("right").value, "NM_004333.6");
+  assert.equal(app.document.getElementById("right").value, "NM_000657.3");
+  assert.equal(app.document.getElementById("assembly").value, "GRCh37");
 });
 
 test("independent axes, bounded navigation, and reset", async () => {

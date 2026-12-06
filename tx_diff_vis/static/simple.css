@@ -19,6 +19,7 @@ h3 { font-size: 1.05rem; }
 .examples-label { font-weight: 600; }
 .examples button { background: white; color: #174b73; padding: .4rem .6rem; }
 .examples button:hover { background: #e7f0f6; }
+.more-examples .examples { margin: .55rem 0; }
 label { display: grid; gap: .3rem; font-weight: 600; }
 input, select, button { font: inherit; border-radius: .3rem; }
 input, select { min-width: 0; width: 100%; padding: .6rem; border: 1px solid #8494a2; background: white; color: inherit; }

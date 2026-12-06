@@ -351,6 +351,10 @@ integration, acceptance and final cleanup coordinated; avoid overlapping edits.
   coding structure matches and both annotated UTR definitions differ. Exact
   transcript sequences are not configured locally for either version, so the
   annotation comparison is labeled as having unverified transcript ends.
+- Additional local examples exercise VEGFA exon skipping, APOE 5′ and 3′ UTR
+  changes, BCL2 isoforms on GRCh37 and a partially aligned TP53 record on GRCh38.
+  Exact sequence results remain unknown unless the relevant sequence catalogs
+  are configured; GRCh37 IGV additionally needs its own reference FASTA.
 - The Python suite passes with the local real-data checks enabled. The UI
   regression suite now checks incomplete coding projections, displayed
   sequence differences, compressed axes and the local IGV integration.

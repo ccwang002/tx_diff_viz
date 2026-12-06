@@ -79,5 +79,68 @@ class RealIdh1VersionTests(unittest.TestCase):
         self.assertEqual(caught.exception.code, "not_found")
 
 
+@unittest.skipUnless(INDEX, "Set TX_DIFF_VIS_TEST_REAL_INDEX.")
+class RealExamplePairsTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.service = open_service(Path(INDEX))
+
+    def test_vegfa_exon_skipping_on_positive_strand(self):
+        result = self.service.compare("NM_001025366.3", "NM_001025368.3", "GRCh38")
+        self.assertEqual(result["gene"], {"id": "HGNC:12680", "symbol": "VEGFA"})
+        self.assertEqual(result["records"]["left"]["strand"], "+")
+        self.assertEqual([len(result["records"][side]["exons"]) for side in ("left", "right")], [8, 7])
+        self.assertTrue(result["structure"]["complete"])
+        self.assertFalse(result["summary"]["cds"]["match"])
+        self.assertEqual(result["structure"]["left_only"], [{"start": 43780731, "end": 43780854}])
+        self.assertEqual(result["sequence"]["status"], "unknown")
+
+    def test_apoe_utr_change_with_matching_cds(self):
+        result = self.service.compare("NM_000041.4", "NM_001302689.2", "GRCh38")
+        self.assertEqual(result["gene"], {"id": "HGNC:613", "symbol": "APOE"})
+        self.assertEqual(result["records"]["left"]["strand"], "+")
+        self.assertTrue(result["summary"]["cds"]["match"])
+        self.assertFalse(result["summary"]["utr5"]["match"])
+        self.assertTrue(result["summary"]["utr3"]["match"])
+        self.assertEqual(result["sequence"]["status"], "unknown")
+
+    def test_apoe_version_history_changes_3prime_utr(self):
+        result = self.service.compare("NM_001302689.1", "NM_001302689.2", "GRCh38")
+        self.assertEqual(result["gene"], {"id": "HGNC:613", "symbol": "APOE"})
+        self.assertEqual(result["records"]["left"]["strand"], "+")
+        self.assertTrue(result["structure"]["complete"])
+        self.assertTrue(result["summary"]["cds"]["match"])
+        self.assertTrue(result["summary"]["utr5"]["match"])
+        self.assertFalse(result["summary"]["utr3"]["match"])
+        self.assertFalse(result["summary"]["utr3"]["end_verified"])
+        utrs = [[span for exon in result["records"][side]["exons"] for span in exon["utr3"]]
+                for side in ("left", "right")]
+        self.assertEqual(utrs, [[{"start": 44909250, "end": 44909395}],
+                                [{"start": 44909250, "end": 44909393}]])
+        self.assertEqual(result["sequence"]["status"], "unknown")
+
+    def test_bcl2_comparison_on_grch37(self):
+        result = self.service.compare("NM_000633.3", "NM_000657.3", "GRCh37")
+        self.assertEqual(result["gene"], {"id": "HGNC:990", "symbol": "BCL2"})
+        self.assertEqual(result["records"]["left"]["contig"], "NC_000018.9")
+        self.assertEqual(result["records"]["left"]["strand"], "-")
+        self.assertTrue(result["structure"]["complete"])
+        self.assertFalse(result["summary"]["cds"]["match"])
+        self.assertTrue(result["structure"]["left_only"])
+        self.assertTrue(result["structure"]["right_only"])
+
+    def test_tp53_gapped_alignment_reports_unknown_structure(self):
+        result = self.service.compare("NM_000546.2", "ENST00000269305.8", "GRCh38")
+        self.assertEqual(result["gene"], {"id": "HGNC:11998", "symbol": "TP53"})
+        self.assertEqual(result["records"]["left"]["strand"], "-")
+        self.assertTrue(result["structure"]["comparable"])
+        self.assertFalse(result["structure"]["complete"])
+        self.assertIsNone(result["summary"]["cds"]["match"])
+        self.assertIn("gap", result["summary"]["cds"]["reason"])
+        self.assertTrue(any("incomplete" in warning for warning in result["records"]["left"]["warnings"]))
+        self.assertEqual(result["structure"]["left_only"], [])
+        self.assertEqual(result["structure"]["right_only"], [])
+
+
 if __name__ == "__main__":
     unittest.main()

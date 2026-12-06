@@ -693,15 +693,20 @@
     return compare();
   });
 
-  for (const [id, left, right] of [
-    ["example-braf-isoforms", "ENST00000646891.2", "NM_001354609.2"],
-    ["example-braf-mane", "ENST00000646891.2", "NM_004333.6"],
-    ["example-idh1-versions", "ENST00000345146.7", "ENST00000345146.6"],
+  for (const [id, left, right, assembly] of [
+    ["example-braf-isoforms", "ENST00000646891.2", "NM_001354609.2", "GRCh38"],
+    ["example-braf-mane", "ENST00000646891.2", "NM_004333.6", "GRCh38"],
+    ["example-idh1-versions", "ENST00000345146.7", "ENST00000345146.6", "GRCh38"],
+    ["example-vegfa-skipping", "NM_001025366.3", "NM_001025368.3", "GRCh38"],
+    ["example-apoe-utr", "NM_000041.4", "NM_001302689.2", "GRCh38"],
+    ["example-apoe-utr3", "NM_001302689.1", "NM_001302689.2", "GRCh38"],
+    ["example-bcl2-isoforms", "NM_000633.3", "NM_000657.3", "GRCh37"],
+    ["example-tp53-partial", "NM_000546.2", "ENST00000269305.8", "GRCh38"],
   ]) {
     document.getElementById(id).addEventListener("click", () => {
       document.getElementById("left").value = left;
       document.getElementById("right").value = right;
-      document.getElementById("assembly").value = "GRCh38";
+      document.getElementById("assembly").value = assembly;
       return compare();
     });
   }

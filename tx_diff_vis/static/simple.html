@@ -42,7 +42,17 @@
           <button id="example-braf-mane" type="button">BRAF MANE pair</button>
           <button id="example-idh1-versions" type="button">IDH1 version history</button>
         </div>
-        <p class="hint">Choose an example to compare immediately. Examples use GRCh38 and require local cDOT annotations. Exact sequence results depend on the configured catalogs.</p>
+        <details class="more-examples">
+          <summary>Explore 5 more examples</summary>
+          <div class="examples" role="group" aria-label="More example comparisons">
+            <button id="example-vegfa-skipping" type="button">VEGFA · exon skipping · GRCh38</button>
+            <button id="example-apoe-utr" type="button">APOE · 5′ UTR difference · GRCh38</button>
+            <button id="example-apoe-utr3" type="button">APOE · 3′ UTR version change · GRCh38</button>
+            <button id="example-bcl2-isoforms" type="button">BCL2 · isoforms · GRCh37</button>
+            <button id="example-tp53-partial" type="button">TP53 · incomplete alignment · GRCh38</button>
+          </div>
+        </details>
+        <p class="hint">Choose an example to compare immediately. Examples require local cDOT annotations; exact sequences may be unavailable without configured catalogs. IGV needs a reference for the selected assembly.</p>
       </form>
       <p id="request-status" class="request-status" role="status" aria-live="polite"></p>
       <p id="error" class="error" role="alert" hidden></p>

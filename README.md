@@ -182,9 +182,11 @@ can be supplied as `sequences=["a.json", "b.json"]` in Python or repeated
 
 Omit options for data not available locally. Open `http://127.0.0.1:8000/` for
 the UI and `/docs` for the FastAPI documentation. The example buttons fill
-and compare the BRAF isoforms, BRAF MANE pair, or IDH1 Ensembl version history
-(`ENST00000345146.7`/`.6`) on GRCh38. The annotations must be available
-locally, and sequence catalogs enable exact sequence results. Endpoints include
+and compare BRAF isoforms, the BRAF MANE pair, and IDH1 version history. More
+examples illustrate VEGFA exon skipping, APOE 5′ and 3′ UTR changes, BCL2
+isoforms on GRCh37, and an incomplete TP53 alignment. The annotations must be
+available locally, and sequence catalogs enable exact sequence results. IGV also needs
+the selected assembly's reference FASTA. Endpoints include
 `/api/v1/transcripts/{accession}`, `/api/v1/compare`, and
 `/api/v1/reference`. Coordinates in JSON are zero-based, half-open; schematic
 tooltips and IGV use one-based, inclusive coordinates. Transcript lookup returns
