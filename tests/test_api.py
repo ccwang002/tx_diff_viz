@@ -64,6 +64,15 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 503)
         self.assertEqual(response.json()["detail"]["code"], "ui_unavailable")
 
+    def test_local_igv_browser_assets_are_served(self):
+        page = self.client.get("/")
+        self.assertEqual(page.status_code, 200)
+        self.assertIn("/static/vendor/igv-3.8.10.min.js", page.text)
+        self.assertIn("/static/igv_view.js", page.text)
+        for path in ("/static/igv_view.js", "/static/vendor/igv-3.8.10.min.js"):
+            with self.subTest(path=path):
+                self.assertEqual(self.client.get(path).status_code, 200)
+
     def test_igv_uses_only_configured_indexed_reference_with_bounded_ranges(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "genome.fa"

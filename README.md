@@ -8,11 +8,9 @@ clinical interpretation tool.
 
 Synthetic integration tests exercise the index, Python service and API. The
 full cDOT index and BRAF comparisons were also checked on the development Mac;
-Raspberry Pi performance has not yet been measured. The browser is an
-uncommitted preview; the API can run without it. The browser has known
-limitations: incomplete coding projections are not always classified clearly,
-and nucleotide-level differences are not displayed. Do not rely on the browser
-for incomplete alignments; use the API's `structure.complete` and warnings.
+Raspberry Pi performance has not yet been measured. Incomplete coding
+projections are marked as unknown. Sequence differences are display alignments,
+not normalized variants.
 
 ## Install
 
@@ -45,11 +43,62 @@ records their SHA-256 checksums. It refuses to overwrite an existing index
 without `--overwrite`. On the development Mac, the two full releases took
 123.85 seconds and 38.3 MiB peak process RSS to import, producing an
 approximately 4.5 GiB database. These are not Raspberry Pi measurements.
-The local `data/` directory and the old `hgvs/` prototype are ignored by Git.
+The local `data/` directory is ignored by Git.
 
-The project reads cDOT's published data format directly with `ijson`. The
-optional cDOT Python package is not required: its full-file provider loads the
-annotation files into memory, whereas this importer builds a disk index.
+The comparison service reads cDOT's published data format directly with
+`ijson` and does not require the cDOT Python package. An optional
+SQLite-backed biocommons provider uses cDOT's conversion logic without loading
+the release files into memory.
+
+### Optional biocommons provider
+
+The provider is experimental. Tests against cDOT 0.2.40 and biocommons HGVS
+1.5.7 cover synthetic data and an end-to-end variant mapping. Real BRAF
+records from cDOT 0.2.39 also matched cDOT's JSON provider, including region
+queries on a small extracted index. The full database's region sidecar has not
+been tested. These checks used already cached packages; installing the `hgvs`
+extra on this Mac failed because a transitive `psycopg2` build could not find
+`pg_config`. In a suitably configured environment, use
+`uv sync --extra hgvs --extra test`. No PostgreSQL server or database is needed.
+
+Genomic-region lookup requires a separate, explicitly built SQLite sidecar:
+
+```sh
+.venv/bin/python -m tx_diff_vis index-regions \
+  --index data/cdot.sqlite --out data/cdot-regions.sqlite
+```
+
+The sidecar is bound to the source file's device, inode, size and timestamps
+to detect changes. Rebuild it after copying the cDOT database to another
+machine, or after changing the database file. This operation does not modify
+the existing cDOT database and will not overwrite a sidecar. It requires a
+SQLite build with the `rtree_i32` extension; availability on the target
+Raspberry Pi has not yet been checked. Close database writers and checkpoint
+or recover any SQLite WAL/journal before creating or using a sidecar.
+
+The intended Python usage is:
+
+```python
+from tx_diff_vis.cdot_provider import SQLiteDataProvider
+from tx_diff_vis.sequences import SequenceCatalog
+
+provider = SQLiteDataProvider(
+    "data/cdot.sqlite", assembly="GRCh38",
+    region_index="data/cdot-regions.sqlite",
+    catalog=SequenceCatalog.from_files(["data/ensembl-braf-sequence.json"]),
+)
+exons = provider.get_tx_exons("ENST00000646891.2", "NC_000007.14", "splign")
+```
+
+By default, the provider never fetches sequences from the network. Missing
+exact sequences and missing region sidecars are reported explicitly.
+An optional reference FASTA must match the chosen assembly; fetches are
+restricted to exact contigs in cDOT's assembly map, but the provider does not
+independently establish the FASTA's provenance.
+For gene information, equivalent records from the selected build are
+combined only when their stable identity and HGVS-facing metadata agree;
+conflicting records remain ambiguous.
+RefSeqGene/LRG mappings and full cDOT provider parity are not yet established.
 
 An optional local uncompressed, indexed genome FASTA provides reference windows.
 Use the exact NCBI contig accessions corresponding to the selected assembly;
@@ -63,6 +112,13 @@ decompressing the NCBI GRCh38.p14 genomic FASTA:
 Supply `--reference GRCh38=data/GRCh38.p14.fna` to the server if needed. The
 same applies to GRCh37 with its own matching FASTA. Building the index and
 hashing the FASTA are explicit, potentially long-running local operations.
+The local IGV.js browser requires the indexed reference for the selected build.
+It shows the two exon tracks on the true genomic scale; CDS colors are shown in
+the schematic. The schematic shortens stretches with no exon in either record,
+so aligned exon coordinates line up but horizontal distances are not to scale.
+The bundled IGV.js 3.8.10 is MIT-licensed; its license is in
+`tx_diff_vis/static/vendor/IGV-LICENSE`. It uses local reference endpoints and
+does not load hosted genomes or search services by default.
 
 ## Python and HTTP
 
@@ -74,7 +130,18 @@ from tx_diff_vis import open_service
 service = open_service("data/cdot.sqlite", sequences="data/sequences.json")
 result = service.compare("ENST00000646891.2", "NM_001354609.2", "GRCh38")
 print(result["sequence"]["status"])
+print(result["summary"])
 ```
+
+The shared `summarize_transcripts(left_annotation, right_annotation, sequences=...)`
+function is also available from `tx_diff_vis`. Its summary compares CDS and
+UTR exon intervals and boundaries. Genomic exon overlap is the shared exon
+bases divided by each transcript's annotated exon bases. Exact transcript
+sequence matching is calculated separately, using identical bases in the first
+optimal global alignment divided by each full transcript sequence length.
+The sequence alignment uses scores of 2 for a match, −1 for a mismatch, −3
+to open a gap and −1 to extend it, with a 75-million-cell limit. Missing,
+ambiguous or incomplete input is reported as unknown with a reason.
 
 The `sequences` argument is optional; without verified exact sequence and
 compatible CDS boundaries, the sequence result is `unknown`. A pinned HGNC
@@ -126,13 +193,15 @@ against the published MANE-matched `NM_004333.6` record. On GRCh38 contig
 `NC_000007.14`, the loaded cDOT snapshot reports Ensembl-only coding bases
 140734597–140734616 and RefSeq-only coding bases 140726494–140726516
 (1-based inclusive). The MANE pair has matching CDS and coding structure.
-`ENST00000646891.2` is not present on GRCh37 in this snapshot.
+`ENST00000646891.2` is not present on GRCh37 in this snapshot. On GRCh38,
+versions `.1` and `.2` have matching coding structure, but exact CDS equality
+is unknown until the `.1` sequence is supplied.
 
 ## Tests
 
 ```sh
 .venv/bin/python -m unittest discover -s tests -p 'test_*.py'
-node --test tests/simple_ui.test.mjs
+node --test tests/simple_ui.test.mjs tests/igv_view.test.mjs
 ```
 
 The default Python tests use synthetic data. To check the BRAF API and library
@@ -141,9 +210,9 @@ against the separately prepared, local reference assets:
 ```sh
 TX_DIFF_VIS_TEST_REAL_INDEX=data/cdot.sqlite \
 TX_DIFF_VIS_TEST_SEQUENCE_CATALOGS=data/ensembl-braf-sequence.json:data/nm-sequence.json:data/mane-refseq-sequence.json \
-  .venv/bin/python -m unittest tests.test_real_data
+  .venv/bin/python -m unittest tests.test_real_data tests.test_cdot_provider_real_data
 ```
 
 The sequence catalog list uses the operating system's path separator (`:` on
-macOS/Linux). The current UI regression suite has three known failing cases
-for incomplete CDS projections and nucleotide-difference display.
+macOS/Linux). The optional provider parity test also needs the `hgvs` extra and
+builds a temporary region index from a small BRAF subset.

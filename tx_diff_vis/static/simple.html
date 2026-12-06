@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Compare exact transcript versions on a genomic axis">
+  <title>Transcript comparison</title>
+  <link rel="stylesheet" href="/static/simple.css">
+  <script src="/static/vendor/igv-3.8.10.min.js" defer></script>
+  <script src="/static/igv_view.js" defer></script>
+  <script src="/static/simple.js" defer></script>
+</head>
+<body>
+  <header class="page-header">
+    <p class="eyebrow">TRANSCRIPT WORKBENCH</p>
+    <h1>Compare transcript versions</h1>
+    <p>Inspect coding structure and exact sequence status for two transcript records.</p>
+  </header>
+  <main>
+    <section class="panel" aria-labelledby="compare-heading">
+      <h2 id="compare-heading">Compare records</h2>
+      <p>Enter exact accession versions. Missing versions are not substituted.</p>
+      <form id="compare-form">
+        <div class="form-fields">
+          <label for="left">Transcript A
+            <input id="left" name="left" type="text" required autocomplete="off" spellcheck="false" placeholder="e.g. ENST00000646891.2">
+          </label>
+          <label for="right">Transcript B
+            <input id="right" name="right" type="text" required autocomplete="off" spellcheck="false" placeholder="e.g. NM_004333.6">
+          </label>
+          <label for="assembly">Genome assembly
+            <select id="assembly" name="assembly">
+              <option value="GRCh38">GRCh38</option>
+              <option value="GRCh37">GRCh37</option>
+            </select>
+          </label>
+          <button type="submit">Compare</button>
+        </div>
+      </form>
+      <p id="request-status" class="request-status" role="status" aria-live="polite"></p>
+      <p id="error" class="error" role="alert" hidden></p>
+    </section>
+
+    <section id="result" class="panel" aria-labelledby="result-heading" hidden>
+      <h2 id="result-heading">Comparison</h2>
+      <div id="summary"></div>
+      <div class="legend" aria-label="Track legend">
+        <span><i class="swatch utr" aria-hidden="true"></i> UTR / noncoding exon</span>
+        <span><i class="swatch coding" aria-hidden="true"></i> CDS (unclassified)</span>
+        <span><i class="swatch common" aria-hidden="true"></i> Common CDS</span>
+        <span><i class="swatch left-only" aria-hidden="true"></i> A-only CDS</span>
+        <span><i class="swatch right-only" aria-hidden="true"></i> B-only CDS</span>
+        <span><i class="swatch unclassified" aria-hidden="true"></i> Exon with unknown classification</span>
+      </div>
+      <p class="hint">The schematic shortens gaps with no exons; its horizontal spacing is not to scale. Corresponding genomic positions align vertically. Coordinates are 1-based inclusive, increasing left to right.</p>
+      <div id="tracks"></div>
+      <section class="igv-section" aria-labelledby="igv-heading">
+        <h3 id="igv-heading">Genome browser</h3>
+        <p class="hint">IGV.js shows both annotations on the uncompressed genomic reference. Configure a matching indexed FASTA to use this view.</p>
+        <p id="igv-status" class="request-status" role="status" aria-live="polite"></p>
+        <div id="igv-browser"></div>
+      </section>
+    </section>
+  </main>
+  <footer>For research use; this display is not a clinical interpretation.</footer>
+</body>
+</html>

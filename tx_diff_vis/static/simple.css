@@ -1,0 +1,68 @@
+:root {
+  color-scheme: light;
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: #172439;
+  background: #f2f5f8;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+.page-header, main, footer { max-width: 76rem; margin: auto; padding: 1.5rem; }
+.page-header { padding-bottom: .5rem; }
+h1, h2, h3, p { margin: 0 0 .65rem; }
+h1 { font-size: clamp(1.7rem, 4vw, 2.4rem); }
+h2 { font-size: 1.25rem; }
+h3 { font-size: 1.05rem; }
+.eyebrow { font-size: .75rem; font-weight: 700; letter-spacing: .1em; color: #315a7d; }
+.panel { background: white; border: 1px solid #d5e0e9; border-radius: .6rem; padding: 1.25rem; margin-bottom: 1rem; }
+.form-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(8rem, .5fr) auto; gap: .75rem; align-items: end; }
+label { display: grid; gap: .3rem; font-weight: 600; }
+input, select, button { font: inherit; border-radius: .3rem; }
+input, select { min-width: 0; width: 100%; padding: .6rem; border: 1px solid #8494a2; background: white; color: inherit; }
+button { padding: .6rem .8rem; border: 1px solid #174b73; background: #174b73; color: white; cursor: pointer; }
+button:hover { background: #103750; }
+button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible { outline: 3px solid #df8300; outline-offset: 2px; }
+button:disabled { opacity: .5; cursor: not-allowed; }
+.request-status:empty { display: none; }
+.request-status, .error { margin: .8rem 0 0; }
+.error, .notice { padding: .7rem; border-radius: .3rem; background: #fff3e5; border-left: 4px solid #a85800; overflow-wrap: anywhere; }
+.error { background: #fff0ef; border-color: #b3202b; }
+.summary-line { overflow-wrap: anywhere; }
+.legend { display: flex; flex-wrap: wrap; gap: .45rem 1rem; margin: 1rem 0 .6rem; font-size: .85rem; }
+.legend span { display: inline-flex; gap: .35rem; align-items: center; }
+.swatch { display: inline-block; width: 1rem; height: .75rem; border: 1px solid #394b5a; }
+.swatch.utr, .exon-utr { fill: #d7e1e9; background: #d7e1e9; }
+.swatch.coding, .cds-base { fill: #596a7d; background: #596a7d; }
+.swatch.common, .cds-common { fill: #1d7272; background: #1d7272; }
+.swatch.left-only, .cds-left { fill: #a23c32; background: #a23c32; }
+.swatch.right-only, .cds-right { fill: #6740a2; background: #6740a2; }
+.swatch.unclassified, .exon-unknown { fill: white; background: white; }
+.hint, .metadata { color: #46596b; font-size: .9rem; }
+.axis-group { border-top: 1px solid #d5e0e9; margin-top: 1.2rem; padding-top: 1rem; }
+.axis-heading { font-weight: 700; }
+.axis-controls { display: flex; flex-wrap: wrap; gap: .4rem; margin: .5rem 0; }
+.axis-controls button { background: #fff; color: #174b73; padding: .4rem .6rem; }
+.axis-controls button:hover:not(:disabled) { background: #e7f0f6; }
+.axis-range { color: #34495c; font-size: .9rem; }
+.track { margin: 1rem 0; padding: .9rem; border: 1px solid #d5e0e9; border-radius: .4rem; overflow-wrap: anywhere; }
+.track svg { width: 100%; height: auto; display: block; overflow: visible; }
+.track svg text { fill: #34495c; font-size: 16px; }
+.track svg line { stroke: #34495c; stroke-width: 1.2; vector-effect: non-scaling-stroke; }
+.track svg .exon-edge { stroke-width: 2; }
+.track svg rect { stroke: none; }
+.track svg .exon-unknown { stroke: #596a7d; stroke-width: 1; vector-effect: non-scaling-stroke; }
+.igv-section { border-top: 1px solid #d5e0e9; margin-top: 1.5rem; padding-top: 1rem; }
+#igv-browser { min-width: 0; overflow-x: auto; }
+details { margin-top: .6rem; }
+summary { cursor: pointer; font-weight: 600; }
+.interval-list, .warnings { margin: .4rem 0; padding-left: 1.5rem; }
+footer { color: #46596b; font-size: .85rem; padding-top: 0; }
+[hidden] { display: none !important; }
+@media (max-width: 700px) {
+  .page-header, main, footer { padding-left: 1rem; padding-right: 1rem; }
+  .form-fields { grid-template-columns: 1fr 1fr; }
+  .form-fields label:nth-child(-n+2) { grid-column: 1 / -1; }
+}
+@media (max-width: 360px) {
+  .form-fields { grid-template-columns: 1fr; }
+  .form-fields label:nth-child(-n+2) { grid-column: auto; }
+}
