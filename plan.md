@@ -345,6 +345,11 @@ integration, acceptance and final cleanup coordinated; avoid overlapping edits.
   during tests. Verify the browser renders the expected features and clearly
   labels partial results. Document Python usage, API and server commands,
   data licensing/provenance and known limits.
+- The IDH1 Ensembl history example `ENST00000345146.7`/`.6` resolves on GRCh38
+  to the minus strand of `NC_000002.12` in the local cDOT snapshot. Their
+  coding structure matches and both annotated UTR definitions differ. Exact
+  transcript sequences are not configured locally for either version, so the
+  annotation comparison is labeled as having unverified transcript ends.
 - The Python suite passes with the local real-data checks enabled. The UI
   regression suite now checks incomplete coding projections, displayed
   sequence differences, compressed axes and the local IGV integration.

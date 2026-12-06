@@ -152,6 +152,23 @@ test("shows unavailable summary fields as unknown rather than assuming a match",
   assert.match(app.summary.textContent, /exact transcript sequence unavailable/);
 });
 
+test("labels matching or different 3′ UTR annotations when transcript ends are unverified", async () => {
+  const data = comparison();
+  data.summary = { utr3: { match: true, end_verified: false,
+    reason: "cDOT annotations match; transcript ends are not independently verified." } };
+  const app = fixture(async () => response(data));
+  await app.submit();
+  assert.match(app.summary.textContent, /3′ UTR definitions: match — cDOT annotations match; transcript ends are not independently verified/);
+  data.summary.utr3 = { match: false, end_verified: false,
+    reason: "cDOT annotations differ; transcript ends are not independently verified." };
+  await app.submit();
+  assert.match(app.summary.textContent, /3′ UTR definitions: different — cDOT annotations differ; transcript ends are not independently verified/);
+  data.summary.utr3 = { match: true, end_verified: true, reason: "Verified ends." };
+  await app.submit();
+  assert.match(app.summary.textContent, /3′ UTR definitions: match\./);
+  assert.doesNotMatch(app.summary.textContent, /Verified ends/);
+});
+
 test("example buttons fill accessions and compare on GRCh38 without another submit", async () => {
   const requests = [];
   const app = fixture(async (url) => { requests.push(url); return response(comparison()); });
@@ -159,7 +176,7 @@ test("example buttons fill accessions and compare on GRCh38 without another subm
   const examples = [
     ["example-braf-isoforms", "ENST00000646891.2", "NM_001354609.2"],
     ["example-braf-mane", "ENST00000646891.2", "NM_004333.6"],
-    ["example-braf-versions", "ENST00000646891.1", "ENST00000646891.2"],
+    ["example-idh1-versions", "ENST00000345146.7", "ENST00000345146.6"],
   ];
   for (const [id, left, right] of examples) {
     assert.match(html, new RegExp(`<button id="${id}" type="button">`));
@@ -175,7 +192,7 @@ test("example buttons fill accessions and compare on GRCh38 without another subm
   }
   assert.equal(requests.length, examples.length);
   assert.match(html, /role="group" aria-label="Example comparisons"/);
-  assert.match(html, /require local BRAF annotations/);
+  assert.match(html, /require local cDOT annotations/);
 });
 
 test("an example supersedes a pending manual comparison", async () => {

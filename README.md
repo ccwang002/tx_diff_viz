@@ -147,6 +147,9 @@ transcript sequence length.
 The sequence alignment uses scores of 2 for a match, −1 for a mismatch, −3
 to open a gap and −1 to extend it, with a 75-million-cell limit. Missing,
 ambiguous or incomplete input is reported as unknown with a reason.
+3′ UTR definitions can be compared from cDOT's projected annotation without an
+exact transcript sequence. In that case, the result identifies unverified
+transcript ends; it does not establish exact sequence or terminal completeness.
 
 The `sequences` argument is optional; without verified exact sequence and
 compatible CDS boundaries, the sequence result is `unknown`. A pinned HGNC
@@ -178,9 +181,9 @@ can be supplied as `sequences=["a.json", "b.json"]` in Python or repeated
 
 Omit options for data not available locally. Open `http://127.0.0.1:8000/` for
 the UI and `/docs` for the FastAPI documentation. The example buttons fill
-and compare the BRAF isoforms, MANE pair, or Ensembl version history on GRCh38;
-the annotations must be available locally, and sequence catalogs enable exact
-sequence results. Endpoints include
+and compare the BRAF isoforms, BRAF MANE pair, or IDH1 Ensembl version history
+(`ENST00000345146.7`/`.6`) on GRCh38. The annotations must be available
+locally, and sequence catalogs enable exact sequence results. Endpoints include
 `/api/v1/transcripts/{accession}`, `/api/v1/compare`, and
 `/api/v1/reference`. Coordinates in JSON are zero-based, half-open; the UI
 ruler is one-based, inclusive. Transcript lookup returns placement keys;

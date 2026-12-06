@@ -216,8 +216,11 @@
       const result = overview[field];
       const match = result && result.match;
       const status = match === true ? "match" : match === false ? "different" : "unknown";
-      const reason = status === "unknown" && result && typeof result.reason === "string" && result.reason
-        ? ` — ${result.reason}` : ".";
+      const unverified = field === "utr3" && result && result.end_verified === false;
+      const showReason = status === "unknown" || unverified;
+      const detail = result && typeof result.reason === "string" && result.reason
+        ? result.reason : unverified ? "Transcript ends are not independently verified." : "";
+      const reason = showReason && detail ? ` — ${detail}` : ".";
       section.append(element("p", `${label}: ${status}${reason}`, "summary-line"));
     }
     function percentage(value) {
@@ -663,7 +666,7 @@
   for (const [id, left, right] of [
     ["example-braf-isoforms", "ENST00000646891.2", "NM_001354609.2"],
     ["example-braf-mane", "ENST00000646891.2", "NM_004333.6"],
-    ["example-braf-versions", "ENST00000646891.1", "ENST00000646891.2"],
+    ["example-idh1-versions", "ENST00000345146.7", "ENST00000345146.6"],
   ]) {
     document.getElementById(id).addEventListener("click", () => {
       document.getElementById("left").value = left;
