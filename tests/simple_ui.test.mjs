@@ -290,10 +290,13 @@ test("BRAF-style minus-strand differences identify CDS edges and a whole exon", 
   const data = comparison();
   data.records.left.strand = data.records.right.strand = "-";
   data.records.left.exons = [{ start: 140_730_664, end: 140_734_770,
-    coding: [{ start: 140_734_596, end: 140_734_770 }] }];
+    coding: [{ start: 140_734_596, end: 140_734_770 }], utr5: [],
+    utr3: [{ start: 140_730_664, end: 140_734_596 }], utr_unknown: false }];
   data.records.right.exons = [
-    { start: 140_734_616, end: 140_734_770, coding: [{ start: 140_734_616, end: 140_734_770 }] },
-    { start: 140_719_336, end: 140_726_516, coding: [{ start: 140_726_493, end: 140_726_516 }] },
+    { start: 140_734_616, end: 140_734_770, coding: [{ start: 140_734_616, end: 140_734_770 }],
+      utr5: [], utr3: [], utr_unknown: false },
+    { start: 140_719_336, end: 140_726_516, coding: [{ start: 140_726_493, end: 140_726_516 }],
+      utr5: [], utr3: [{ start: 140_719_336, end: 140_726_493 }], utr_unknown: false },
   ];
   data.structure = { comparable: true, complete: true, reason: "same reference",
     common: [{ start: 140_734_616, end: 140_734_770 }],
@@ -338,19 +341,80 @@ test("labels internal exon loss and boundaries even when exon unions match", asy
 test("compares UTR to CDS and suppresses coding claims for incomplete projections", async () => {
   const data = comparison();
   data.records.right.strand = "+";
-  data.records.left.exons = [{ start: 100, end: 200, coding: [{ start: 120, end: 180 }] }];
-  data.records.right.exons = [{ start: 100, end: 200, coding: [{ start: 130, end: 180 }] }];
+  data.records.left.exons = [{ start: 100, end: 200, coding: [{ start: 120, end: 180 }],
+    utr5: [{ start: 100, end: 120 }], utr3: [{ start: 180, end: 200 }], utr_unknown: false }];
+  data.records.right.exons = [{ start: 100, end: 200, coding: [{ start: 130, end: 180 }],
+    utr5: [{ start: 100, end: 130 }], utr3: [{ start: 180, end: 200 }], utr_unknown: false }];
   data.structure = { comparable: true, complete: true, reason: "same reference",
     common: [{ start: 130, end: 180 }], left_only: [{ start: 120, end: 130 }], right_only: [] };
   const app = fixture(async () => response(data));
   await app.submit();
   assert.match(app.tracks.textContent, /A: 5′ end of CDS segment, 121–130 \(10 bp\)/);
   assert.match(app.tracks.textContent, /B: 3′ end of 5′ UTR segment, 121–130 \(10 bp\)/);
+  data.records.right.exons[0].utr_unknown = true;
+  await app.submit();
+  assert.match(app.tracks.textContent, /A: 5′ end of CDS segment, 121–130 \(10 bp\)/);
+  assert.match(app.tracks.textContent, /UTR differences are unavailable/);
+  assert.doesNotMatch(app.tracks.textContent, /B: 3′ end of 5′ UTR segment/);
   data.structure.complete = false;
   data.records.right.exons[0].coding_unknown = true;
   await app.submit();
   assert.match(app.tracks.textContent, /CDS and UTR differences are unavailable/);
   assert.doesNotMatch(app.tracks.textContent, /A: 5′ end of CDS segment|B: 3′ end of 5′ UTR segment/);
+});
+
+test("exon details show projected 5′ and 3′ UTR intervals on both strands", async () => {
+  const data = comparison();
+  data.records.left.strand = "+";
+  data.records.left.exons = [
+    { start: 100, end: 110, coding: [{ start: 104, end: 110 }],
+      utr5: [{ start: 100, end: 104 }], utr3: [], utr_unknown: false },
+    { start: 200, end: 210, coding: [{ start: 200, end: 210 }],
+      utr5: [], utr3: [], utr_unknown: false },
+    { start: 300, end: 310, coding: [],
+      utr5: [], utr3: [{ start: 300, end: 310 }], utr_unknown: false },
+  ];
+  data.records.right.strand = "-";
+  data.records.right.exons = [
+    { start: 300, end: 310, coding: [{ start: 300, end: 306 }],
+      utr5: [{ start: 306, end: 310 }], utr3: [], utr_unknown: false },
+    { start: 200, end: 210, coding: [{ start: 200, end: 210 }],
+      utr5: [], utr3: [], utr_unknown: false },
+    { start: 100, end: 110, coding: [],
+      utr5: [], utr3: [{ start: 100, end: 110 }], utr_unknown: false },
+  ];
+  data.structure = { ...data.structure, comparable: false, reason: "Different strands" };
+  const app = fixture(async () => response(data));
+  await app.submit();
+  const [left, right] = byClass(app.tracks, "track");
+  assert.match(left.textContent, /Exon boundaries, CDS and UTR intervals/);
+  assert.match(left.textContent, /Exon 1: 101–110; CDS 105–110; 5′ UTR 101–104; 3′ UTR none/);
+  assert.match(left.textContent, /Exon 2: 201–210; CDS 201–210; 5′ UTR none; 3′ UTR none/);
+  assert.match(left.textContent, /Exon 3: 301–310; no CDS; 5′ UTR none; 3′ UTR 301–310/);
+  assert.match(right.textContent, /Exon 1: 301–310; CDS 301–306; 5′ UTR 307–310; 3′ UTR none/);
+  assert.match(right.textContent, /Exon 3: 101–110; no CDS; 5′ UTR none; 3′ UTR 101–110/);
+});
+
+test("exon details preserve known UTR pieces and report unprojectable pieces as unknown", async () => {
+  const data = comparison();
+  data.records.left.exons = [
+    { start: 100, end: 110, coding: [], coding_unknown: true,
+      utr5: [{ start: 100, end: 102 }], utr3: [], utr_unknown: true },
+    { start: 200, end: 210, coding: [], utr5: [], utr3: [], utr_unknown: true },
+    { start: 300, end: 310, coding: [], utr5: [{ start: 299, end: 302 }],
+      utr3: [], utr_unknown: false },
+    { start: 400, end: 410, coding: [] },
+    { start: 500, end: 510, coding: [{ start: 500, end: 505 }],
+      utr5: [{ start: 502, end: 506 }], utr3: [], utr_unknown: false },
+  ];
+  const app = fixture(async () => response(data));
+  await app.submit();
+  const left = byClass(app.tracks, "track")[0];
+  assert.match(left.textContent, /Exon 1: 101–110; coding classification unknown; 5′ UTR 101–102; 3′ UTR unknown; additional UTR coordinates unknown/);
+  assert.match(left.textContent, /Exon 2: 201–210; no CDS; 5′ UTR unknown; 3′ UTR unknown/);
+  assert.match(left.textContent, /Exon 3: 301–310; no CDS; 5′ UTR unknown; 3′ UTR unknown/);
+  assert.match(left.textContent, /Exon 4: 401–410; no CDS; 5′ UTR unknown; 3′ UTR unknown/);
+  assert.match(left.textContent, /Exon 5: 501–510; CDS 501–505; 5′ UTR unknown; 3′ UTR unknown/);
 });
 
 test("opposite strands on the same contig retain an aligned axis without comparison colors", async () => {

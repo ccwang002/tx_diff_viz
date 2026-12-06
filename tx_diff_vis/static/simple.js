@@ -74,6 +74,7 @@
     const state = { limited: false };
     const exons = [];
     let remainingCoding = MAX_CODING;
+    let remainingUtr = MAX_CODING;
     const sourceExons = Array.isArray(record.exons) ? record.exons : [];
     if (!Array.isArray(record.exons) || sourceExons.length > MAX_EXONS) state.limited = true;
     for (const [index, raw] of sourceExons.slice(0, MAX_EXONS).entries()) {
@@ -97,7 +98,34 @@
         }
       }
       if (!known && !unknown) state.limited = true;
-      exons.push({ ...span, number: index + 1, known, coding: known ? mergeIntervals(coding) : [] });
+      // UTRs are projected by the server using transcript offsets and strand.
+      // Never infer their identity from genomic exon position alone: an exon
+      // may be gapped, partial, or belong to a noncoding transcript.
+      let utrKnown = typeof raw.utr_unknown === "boolean" &&
+        Array.isArray(raw.utr5) && Array.isArray(raw.utr3) &&
+        raw.utr5.length + raw.utr3.length <= remainingUtr;
+      const utr5 = [], utr3 = [];
+      if (utrKnown) {
+        remainingUtr -= raw.utr5.length + raw.utr3.length;
+        for (const [input, output] of [[raw.utr5, utr5], [raw.utr3, utr3]]) {
+          for (const item of input) {
+            const part = interval(item);
+            if (!part || part.start < span.start || part.end > span.end) {
+              utrKnown = false;
+              break;
+            }
+            output.push(part);
+          }
+          if (!utrKnown) break;
+        }
+      }
+      if (utrKnown && (intersection(mergeIntervals(utr5), mergeIntervals(utr3)).length ||
+          (known && intersection(mergeIntervals([...utr5, ...utr3]), mergeIntervals(coding)).length))) {
+        utrKnown = false;
+      }
+      exons.push({ ...span, number: index + 1, known, coding: known ? mergeIntervals(coding) : [],
+        utr5: utrKnown ? mergeIntervals(utr5) : [], utr3: utrKnown ? mergeIntervals(utr3) : [],
+        utrUnknown: !utrKnown || raw.utr_unknown });
     }
     return { record, exons, limited: state.limited };
   }
@@ -252,11 +280,18 @@
     if (overlays.length > MAX_OVERLAYS) {
       card.append(element("p", "Display incomplete: some CDS classification spans exceed the display limit and are not drawn.", "notice"));
     }
-    const exonLines = exons.map((exon) =>
-      `Exon ${exon.number}: ${coordinates(exon)}; ${exon.known
+    const exonLines = exons.map((exon) => {
+      const codingLabel = exon.known
         ? (exon.coding.length ? `CDS ${exon.coding.map(coordinates).join(", ")}` : "no CDS")
-        : "coding classification unknown"}`);
-    card.append(makeDetails("Exon boundaries and CDS intervals", exonLines));
+        : "coding classification unknown";
+      const utrLabel = (name, parts) => `${name} ${parts.length
+        ? parts.map(coordinates).join(", ") : exon.utrUnknown ? "unknown" : "none"}`;
+      const uncertainty = exon.utrUnknown && (exon.utr5.length || exon.utr3.length)
+        ? "; additional UTR coordinates unknown" : "";
+      return `Exon ${exon.number}: ${coordinates(exon)}; ${codingLabel}; ` +
+        `${utrLabel("5′ UTR", exon.utr5)}; ${utrLabel("3′ UTR", exon.utr3)}${uncertainty}`;
+    });
+    card.append(makeDetails("Exon boundaries, CDS and UTR intervals", exonLines));
     if (comparable) {
       const lines = [
         ...commonCoding.map((span) => `Common CDS: ${coordinates(span)}`),
@@ -372,28 +407,14 @@
   }
 
   function utrFeatures(track) {
-    const first = track.coding[0].start;
-    const last = track.coding[track.coding.length - 1].end;
-    const result = { utr5: [], utr3: [] };
-    for (const exon of track.exons) {
-      for (const part of subtractIntervals(exon, exon.coding)) {
-        if (part.start < first) {
-          result[track.strand === "+" ? "utr5" : "utr3"].push({
-            start: part.start, end: Math.min(part.end, first),
-          });
-        }
-        if (part.end > last) {
-          result[track.strand === "+" ? "utr3" : "utr5"].push({
-            start: Math.max(part.start, last), end: part.end,
-          });
-        }
-      }
-    }
-    return result;
+    return { utr5: track.exons.flatMap((exon) => exon.utr5),
+             utr3: track.exons.flatMap((exon) => exon.utr3) };
   }
 
   function differenceAnnotations(tracks, codingComparable) {
     const labels = [];
+    const utrComparable = codingComparable && tracks.every((track) =>
+      track.exons.every((exon) => !exon.utrUnknown));
     function describe(track, feature, others, name) {
       for (const span of subtractIntervals(feature, others)) {
         const whole = span.start === feature.start && span.end === feature.end;
@@ -425,11 +446,13 @@
         for (const exon of track.exons) {
           for (const coding of exon.coding) describe(track, coding, other.coding, "CDS");
         }
-        const ownUtr = utrFeatures(track);
-        const otherUtr = utrFeatures(other);
-        for (const [key, name] of [["utr5", "5′ UTR"], ["utr3", "3′ UTR"]]) {
-          const others = mergeIntervals(otherUtr[key]);
-          for (const feature of ownUtr[key]) describe(track, feature, others, name);
+        if (utrComparable) {
+          const ownUtr = utrFeatures(track);
+          const otherUtr = utrFeatures(other);
+          for (const [key, name] of [["utr5", "5′ UTR"], ["utr3", "3′ UTR"]]) {
+            const others = mergeIntervals(otherUtr[key]);
+            for (const feature of ownUtr[key]) describe(track, feature, others, name);
+          }
         }
       }
     }
@@ -444,6 +467,8 @@
     } else section.append(element("p", "No differences in the comparable exon annotations.", "hint"));
     if (!codingComparable) {
       section.append(element("p", "CDS and UTR differences are unavailable because coding projections are incomplete or unclassified.", "notice"));
+    } else if (!utrComparable) {
+      section.append(element("p", "UTR differences are unavailable because one or more UTR projections are incomplete or unclassified.", "notice"));
     }
     return section;
   }
