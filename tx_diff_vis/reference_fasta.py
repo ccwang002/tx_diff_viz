@@ -25,6 +25,7 @@ from typing import BinaryIO, Mapping
 
 
 MAX_WINDOW_BASES = 1_000_000
+MAX_RAW_BYTES = 4 * 1024 * 1024
 _BLOCK_SIZE = 1024 * 1024
 _MAX_INDEX_LINE = 64 * 1024
 _MAX_HEADER = 1024 * 1024
@@ -294,6 +295,37 @@ class ReferenceFasta:
     @property
     def max_window_bases(self) -> int:
         return self._max_window_bases
+
+    @property
+    def size_bytes(self) -> int:
+        """Byte length of the validated reference file."""
+        return self._identity[2]
+
+    def indexed_fasta_bytes(self, start: int, end: int) -> bytes:
+        """Read a bounded byte range of the validated FASTA for indexed clients."""
+        if type(start) is not int or type(end) is not int:
+            raise TypeError("byte offsets must be integers")
+        if not 0 <= start <= end <= self.size_bytes or end - start > MAX_RAW_BYTES:
+            raise ValueError("Invalid or oversized FASTA byte range")
+        try:
+            stream = _open_regular(self._path, "Reference FASTA")
+        except FileNotFoundError as exc:
+            raise ReferenceChangedError(f"Reference FASTA disappeared: {self._path}") from exc
+        with stream:
+            self._ensure_unchanged(stream)
+            stream.seek(start)
+            data = stream.read(end - start)
+            self._ensure_unchanged(stream)
+            if len(data) != end - start:
+                raise ReferenceChangedError(f"Reference FASTA was truncated: {self._path}")
+            return data
+
+    def indexed_fasta_index(self) -> str:
+        """Return the index validated at construction, not a later changed file."""
+        self.indexed_fasta_bytes(0, 0)
+        return "".join(f"{entry.name}\t{entry.length}\t{entry.offset}\t"
+                       f"{entry.line_bases}\t{entry.line_width}\n"
+                       for entry in self._entries.values())
 
     def fetch(self, contig: str, start: int, end: int, *, strand: str = "+") -> str:
         """Return [start, end) on an exact contig.

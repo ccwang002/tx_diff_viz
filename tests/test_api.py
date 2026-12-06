@@ -64,6 +64,34 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 503)
         self.assertEqual(response.json()["detail"]["code"], "ui_unavailable")
 
+    def test_igv_uses_only_configured_indexed_reference_with_bounded_ranges(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "genome.fa"
+            data = b">NC_000007.14\nACGTACGT\n"
+            path.write_bytes(data)
+            index = Path(str(path) + ".fai")
+            index.write_text(f"NC_000007.14\t8\t{data.index(b'ACGT')}\t8\t9\n")
+            reference = ReferenceFasta(path)
+            client = TestClient(create_app(ComparisonService(
+                self.service.annotations, references={"GRCh38": reference})))
+            info = client.get("/api/v1/igv/reference/GRCh38")
+            self.assertEqual(info.status_code, 200)
+            fasta_url, index_url = info.json()["fasta_url"], info.json()["index_url"]
+            self.assertEqual(client.get(index_url).text, index.read_text())
+            response = client.get(fasta_url, headers={"Range": "bytes=4-12"})
+            self.assertEqual(response.status_code, 206)
+            self.assertEqual(response.content, data[4:13])
+            self.assertEqual(response.headers["content-range"], f"bytes 4-12/{len(data)}")
+            for bad_range in (None, "bytes=999-", "bytes=0-1,3-4", "bytes=-2"):
+                headers = {} if bad_range is None else {"Range": bad_range}
+                self.assertEqual(client.get(fasta_url, headers=headers).status_code, 416)
+            self.assertEqual(client.get("/api/v1/igv/reference/GRCh37").status_code, 503)
+            self.assertEqual(client.get("/api/v1/igv/reference/unknown").status_code, 422)
+            path.write_bytes(data.replace(b"ACGT", b"TGCA"))
+            for url in (fasta_url, index_url, "/api/v1/igv/reference/GRCh38"):
+                headers = {"Range": "bytes=0-1"} if url == fasta_url else {}
+                self.assertEqual(client.get(url, headers=headers).status_code, 500)
+
 
 if __name__ == "__main__":
     unittest.main()

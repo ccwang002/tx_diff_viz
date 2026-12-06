@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import re
 from typing import Annotated
 
 from fastapi import FastAPI, Query, Request
@@ -10,6 +11,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from .domain import ComparisonError, ComparisonService
+from .reference_fasta import MAX_RAW_BYTES, ReferenceFastaError
 
 
 _STATIC = Path(__file__).parent / "static"
@@ -65,5 +67,51 @@ def create_app(service: ComparisonService) -> FastAPI:
     @app.get("/api/v1/reference")
     def reference(assembly: str, contig: str, start: int, end: int) -> dict:
         return service.reference_window(assembly, contig, start, end)
+
+    def igv_reference(assembly: str):
+        if assembly not in ("GRCh37", "GRCh38"):
+            raise ComparisonError("invalid_assembly", "Select GRCh37 or GRCh38.")
+        reference = service.references.get(assembly)
+        if reference is None:
+            raise ComparisonError("reference_unavailable", f"No reference FASTA is configured for {assembly}.")
+        return reference
+
+    @app.get("/api/v1/igv/reference/{assembly}")
+    def igv_reference_info(assembly: str) -> dict[str, str]:
+        reference = igv_reference(assembly)
+        try:
+            reference.indexed_fasta_bytes(0, 0)
+        except (ReferenceFastaError, OSError) as exc:
+            raise ComparisonError("reference_error", f"Reference FASTA cannot be used: {exc}") from exc
+        base = f"/api/v1/igv/reference/{assembly}"
+        return {"fasta_url": f"{base}/fasta", "index_url": f"{base}/fai"}
+
+    @app.get("/api/v1/igv/reference/{assembly}/fai")
+    def igv_fasta_index(assembly: str) -> Response:
+        try:
+            index = igv_reference(assembly).indexed_fasta_index()
+        except (ReferenceFastaError, OSError) as exc:
+            raise ComparisonError("reference_error", f"Reference FASTA cannot be used: {exc}") from exc
+        return Response(index, media_type="text/plain", headers={"Cache-Control": "no-store"})
+
+    @app.get("/api/v1/igv/reference/{assembly}/fasta")
+    def igv_fasta(assembly: str, request: Request) -> Response:
+        reference = igv_reference(assembly)
+        size = reference.size_bytes
+        match = re.fullmatch(r"bytes=(\d{1,20})-(\d{0,20})", request.headers.get("range", ""))
+        if match is None:
+            return Response(status_code=416, headers={"Content-Range": f"bytes */{size}"})
+        start = int(match.group(1))
+        end = min(int(match.group(2)), size - 1) if match.group(2) else size - 1
+        if start > end or end - start + 1 > MAX_RAW_BYTES:
+            return Response(status_code=416, headers={"Content-Range": f"bytes */{size}"})
+        try:
+            data = reference.indexed_fasta_bytes(start, end + 1)
+        except (ReferenceFastaError, OSError) as exc:
+            raise ComparisonError("reference_error", f"Reference FASTA cannot be used: {exc}") from exc
+        return Response(data, status_code=206, media_type="application/octet-stream", headers={
+            "Content-Range": f"bytes {start}-{end}/{size}", "Accept-Ranges": "bytes",
+            "Cache-Control": "no-store",
+        })
 
     return app
