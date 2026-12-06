@@ -1,5 +1,6 @@
 import unittest
 import tempfile
+import hashlib
 from pathlib import Path
 from unittest.mock import patch
 
@@ -8,6 +9,7 @@ from fastapi.testclient import TestClient
 from tests.test_domain import LEFT, RIGHT, FixtureIndex, annotation
 from tx_diff_vis import ComparisonService
 from tx_diff_vis.api import create_app
+from tx_diff_vis.genes import GeneCrosswalk
 from tx_diff_vis.reference_fasta import ReferenceFasta
 
 
@@ -39,6 +41,26 @@ class ApiTests(unittest.TestCase):
         response = TestClient(create_app(service)).get("/api/v1/compare", params={"left": LEFT, "right": RIGHT})
         self.assertEqual(response.status_code, 422)
         self.assertEqual(response.json()["detail"]["code"], "different_genes")
+
+    def test_crosswalk_provenance_matches_python_result(self):
+        left = annotation(LEFT, [[100, 104, 0, 1, 4, None]], gene=None)
+        right = annotation(RIGHT, [[100, 104, 0, 1, 4, None]], gene=None)
+        left.transcript["gene_version"] = "ENSG00000157764.14"
+        right.transcript["gene_version"] = "673"
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "hgnc.tsv"
+            contents = (b"hgnc_id\tsymbol\tstatus\tensembl_gene_id\tentrez_id\n"
+                        b"HGNC:1097\tBRAF\tApproved\tENSG00000157764\t673\n")
+            path.write_bytes(contents)
+            service = ComparisonService(FixtureIndex(left, right), genes=GeneCrosswalk(path))
+            client = TestClient(create_app(service))
+            response = client.get("/api/v1/compare", params={"left": LEFT, "right": RIGHT})
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.json(), service.compare(LEFT, RIGHT))
+            self.assertEqual(response.json()["gene"]["crosswalk"]["left"]["sha256"],
+                             hashlib.sha256(contents).hexdigest())
+            lookup = client.get(f"/api/v1/transcripts/{LEFT}")
+            self.assertEqual(lookup.json(), service.lookup(LEFT))
 
     def test_reference_windows_match_python_and_require_exact_contig(self):
         with tempfile.TemporaryDirectory() as directory:

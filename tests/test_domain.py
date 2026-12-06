@@ -404,13 +404,39 @@ class ComparisonTests(unittest.TestCase):
         right.transcript["gene_version"] = "673"
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "hgnc.tsv"
-            path.write_text(
-                "hgnc_id\tsymbol\tstatus\tensembl_gene_id\tentrez_id\n"
-                "HGNC:1097\tBRAF\tApproved\tENSG00000157764\t673\n",
-                encoding="utf-8",
-            )
+            contents = ("hgnc_id\tsymbol\tstatus\tensembl_gene_id\tentrez_id\tname\r\n"
+                        "HGNC:1097\tBRAF\tApproved\tENSG00000157764\t673\tkinase α\r\n").encode("utf-8")
+            path.write_bytes(contents)
             service = ComparisonService(FixtureIndex(left, right), genes=GeneCrosswalk(path))
-            self.assertEqual(service.compare(LEFT, RIGHT)["gene"]["id"], "HGNC:1097")
+            gene = service.compare(LEFT, RIGHT)["gene"]
+            self.assertEqual(gene["id"], "HGNC:1097")
+            common = {"source": "HGNC", "path": str(path), "sha256": hashlib.sha256(contents).hexdigest(),
+                      "usage": "resolved"}
+            self.assertEqual(gene["crosswalk"]["left"], {**common, "source_gene_namespace": "Ensembl",
+                                                         "source_gene_id": "ENSG00000157764.14"})
+            self.assertEqual(gene["crosswalk"]["right"], {**common, "source_gene_namespace": "RefSeq",
+                                                          "source_gene_id": "673"})
+            self.assertEqual(service.lookup(LEFT)["gene"]["crosswalk"], gene["crosswalk"]["left"])
+
+    def test_crosswalk_validation_and_unmapped_gene_provenance(self):
+        left = annotation(LEFT, [[100, 104, 0, 1, 4, None]])
+        right = annotation(RIGHT, [[100, 104, 0, 1, 4, None]])
+        left.transcript["gene_version"] = "ENSG00000157764.14"
+        right.transcript["gene_version"] = "123"
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "hgnc.tsv"
+            path.write_text("hgnc_id\tsymbol\tstatus\tensembl_gene_id\tentrez_id\n"
+                            "HGNC:1097\tBRAF\tApproved\tENSG00000157764\t673\n", encoding="utf-8")
+            service = ComparisonService(FixtureIndex(left, right), genes=GeneCrosswalk(path))
+            gene = service.compare(LEFT, RIGHT)["gene"]
+            self.assertEqual(gene["crosswalk"]["left"]["usage"], "validated")
+            self.assertEqual(gene["crosswalk"]["right"]["usage"], "no_match")
+            self.assertEqual(service.lookup(RIGHT)["gene"]["crosswalk"], gene["crosswalk"]["right"])
+
+            left.transcript["hgnc"] = "9999"
+            with self.assertRaises(ComparisonError) as caught:
+                service.compare(LEFT, RIGHT)
+            self.assertEqual(caught.exception.code, "gene_unresolved")
 
     def test_conflicting_crosswalk_never_picks_first(self):
         with tempfile.TemporaryDirectory() as directory:

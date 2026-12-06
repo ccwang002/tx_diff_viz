@@ -83,9 +83,20 @@ def _integer(value: Any, label: str) -> int:
     return value
 
 
-def _gene(record: Annotation, resolver: GeneResolver | None = None) -> tuple[str | None, str | None]:
+def _gene(record: Annotation, resolver: GeneResolver | None = None
+          ) -> tuple[str | None, str | None, dict[str, Any] | None]:
     hgnc = record.transcript.get("hgnc")
     gene_id = record.transcript.get("gene_version")
+
+    def crosswalk_use(usage: str) -> dict[str, Any] | None:
+        # Custom resolvers need only provide lookup(); provenance is available
+        # when the configured resolver exposes it.
+        provenance = getattr(resolver, "provenance", None)
+        if not isinstance(provenance, Mapping):
+            return None
+        return {**provenance, "source_gene_namespace": record.source,
+                "source_gene_id": str(gene_id), "usage": usage}
+
     if hgnc is not None:
         value = str(hgnc).removeprefix("HGNC:")
         if not value.isdigit() or int(value) == 0:
@@ -94,21 +105,31 @@ def _gene(record: Annotation, resolver: GeneResolver | None = None) -> tuple[str
             mapped = resolver.lookup(record.source, str(gene_id))
             if mapped and mapped[0] != "HGNC:" + value:
                 raise ComparisonError("gene_unresolved", f"{record.accession} has conflicting gene identifiers.")
-        return "HGNC:" + value, record.transcript.get("gene_name")
+            if mapped:
+                return "HGNC:" + value, record.transcript.get("gene_name"), crosswalk_use("validated")
+            return "HGNC:" + value, record.transcript.get("gene_name"), crosswalk_use("no_match")
+        return "HGNC:" + value, record.transcript.get("gene_name"), None
     if gene_id:
         if resolver is not None:
             mapped = resolver.lookup(record.source, str(gene_id))
             if mapped:
-                return mapped
-        return f"{record.source.lower()}:{str(gene_id).split('.')[0]}", record.transcript.get("gene_name")
-    return None, record.transcript.get("gene_name")
+                return mapped[0], mapped[1], crosswalk_use("resolved")
+            return (f"{record.source.lower()}:{str(gene_id).split('.')[0]}",
+                    record.transcript.get("gene_name"), crosswalk_use("no_match"))
+        return f"{record.source.lower()}:{str(gene_id).split('.')[0]}", record.transcript.get("gene_name"), None
+    return None, record.transcript.get("gene_name"), None
 
 
-def _same_gene(left: Annotation, right: Annotation, resolver: GeneResolver | None) -> dict[str, str | None]:
-    left_id, left_symbol = _gene(left, resolver)
-    right_id, right_symbol = _gene(right, resolver)
+def _same_gene(left: Annotation, right: Annotation, resolver: GeneResolver | None) -> dict[str, Any]:
+    left_id, left_symbol, left_crosswalk = _gene(left, resolver)
+    right_id, right_symbol, right_crosswalk = _gene(right, resolver)
     if left_id and right_id and left_id == right_id:
-        return {"id": left_id, "symbol": left_symbol or right_symbol}
+        gene = {"id": left_id, "symbol": left_symbol or right_symbol}
+        uses = {side: data for side, data in (("left", left_crosswalk), ("right", right_crosswalk))
+                if data is not None}
+        if uses:
+            gene["crosswalk"] = uses
+        return gene
     if left_id and right_id and left_id.split(":")[0] == right_id.split(":")[0]:
         raise ComparisonError("different_genes", "The transcripts belong to different genes.",
                               left_gene=left_id, right_gene=right_id)
@@ -571,12 +592,15 @@ class ComparisonService:
             raise ComparisonError("invalid_assembly", "Select GRCh37 or GRCh38.")
         record = self._resolve(accession, assembly, record_key)
         view, _, _ = _view(record)
-        gene_id, symbol = _gene(record, self.genes)
+        gene_id, symbol, crosswalk = _gene(record, self.genes)
         candidates = self.annotations.lookup(accession, assembly)
         choices = [{"record_key": item.record_key, "source": item.source,
                     "source_release": item.source_release, "alignment_kind": item.alignment_kind}
                    for item in candidates]
-        return {"assembly": assembly, "gene": {"id": gene_id, "symbol": symbol},
+        gene = {"id": gene_id, "symbol": symbol}
+        if crosswalk is not None:
+            gene["crosswalk"] = crosswalk
+        return {"assembly": assembly, "gene": gene,
                 "record": view, "candidates": choices}
 
     def compare(self, left: str, right: str, assembly: str = "GRCh38", *,
