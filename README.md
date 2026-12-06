@@ -28,8 +28,10 @@ with matching CDS boundaries.
 
 ## Prepare annotation data
 
-Download the cDOT 0.2.39 all-build Ensembl and RefSeq `.json.gz` files from the
-[release](https://github.com/SACGF/cdot/releases/tag/data_v0.2.39), then run:
+Create the data directory with `mkdir -p data`, then download the cDOT 0.2.39
+all-build Ensembl and RefSeq `.json.gz` files from the
+[release](https://github.com/SACGF/cdot/releases/tag/data_v0.2.39). Save them
+as `data/cdot-ensembl.json.gz` and `data/cdot-refseq.json.gz`, then run:
 
 ```sh
 .venv/bin/python -m tx_diff_vis index \
@@ -44,6 +46,10 @@ without `--overwrite`. On the development Mac, the two full releases took
 123.85 seconds and 38.3 MiB peak process RSS to import, producing an
 approximately 4.5 GiB database. These are not Raspberry Pi measurements.
 The local `data/` directory is ignored by Git.
+
+cDOT software is [MIT licensed](https://github.com/SACGF/cdot/blob/main/LICENSE).
+The annotations and reference sequences come from Ensembl and NCBI; consult
+their respective distribution and attribution terms for the releases used.
 
 The comparison service reads cDOT's published data format directly with
 `ijson` and does not require the cDOT Python package. An optional
@@ -85,9 +91,9 @@ from tx_diff_vis.sequences import SequenceCatalog
 provider = SQLiteDataProvider(
     "data/cdot.sqlite", assembly="GRCh38",
     region_index="data/cdot-regions.sqlite",
-    catalog=SequenceCatalog.from_files(["data/ensembl-braf-sequence.json"]),
+    catalog=SequenceCatalog.from_files(["data/nm-sequence.json"]),
 )
-exons = provider.get_tx_exons("ENST00000646891.2", "NC_000007.14", "splign")
+exons = provider.get_tx_exons("NM_001354609.2", "NC_000007.14", "splign")
 ```
 
 By default, the provider never fetches sequences from the network. Missing
@@ -111,16 +117,20 @@ decompressing the NCBI GRCh38.p14 genomic FASTA:
 
 Supply `--reference GRCh38=data/GRCh38.p14.fna` to the server, or pass
 `references={"GRCh38": "data/GRCh38.p14.fna"}` to `open_service` in Python.
-The same applies to GRCh37 with its own matching FASTA. Building the index and
-hashing the FASTA are explicit, potentially long-running local operations.
+The same applies to GRCh37 with its own matching FASTA. Building the FASTA
+index is an explicit local operation. When a reference is configured, the
+service validates and hashes the complete FASTA during startup, which can take
+some time. The caller must ensure it is the correct assembly: the application
+does not verify an assembly report or the origin of the reference bases.
 The local IGV.js browser requires the indexed reference for the selected build.
 It shows both transcripts, including annotated CDS and UTR intervals, in one
 track and their differences in another. Only the input contigs appear in the
 reference selector. The IGV differences track shows base spans, while exon
 boundary changes are listed in the schematic. IGV draws UTRs thinner than CDS;
 click an exon to see its classification. Unprojectable regions are identified
-as unknown. The exon
-details also list projected 5′ and 3′ UTR coordinates. The schematic gives
+as unknown. A joint table lists both transcripts' projected exon, CDS and UTR
+segments side by side, split at feature boundaries, with a status for each
+genomic interval. The schematic gives
 exon blocks equal widths, expands small features within them and shortens
 intervening gaps. Shared positions line up,
 but widths do not indicate genomic length. Differences in CDS and UTRs are
@@ -139,7 +149,7 @@ from tx_diff_vis import open_service
 
 service = open_service(
     "data/cdot.sqlite",
-    sequences="data/sequences.json",
+    sequences="data/nm-sequence.json",
     references={"GRCh38": "data/GRCh38.p14.fna"},
 )
 result = service.compare("ENST00000646891.2", "NM_001354609.2", "GRCh38")
@@ -181,7 +191,10 @@ boundaries, even if a reference-spliced estimate is available in the summary.
 A pinned HGNC
 complete TSV can be supplied as `hgnc=...` when cross-source IDs need a
 crosswalk. The service rejects different or unresolved gene identities rather
-than treating a matching symbol as proof.
+than treating a matching symbol as proof. When the crosswalk is consulted,
+transcript lookup and comparison results include its path and SHA-256, the
+source gene ID, and whether it resolved or validated the HGNC ID or found no
+mapping. Retain the pinned file for later auditing.
 
 To prepare exact sequence catalogs, import local RefSeq GenBank records or
 pinned Ensembl cDNA/CDS FASTA files. The Ensembl importer also requires
@@ -200,18 +213,34 @@ the CDS must agree with the independently supplied bounds. Multiple catalogs
 can be supplied as `sequences=["a.json", "b.json"]` in Python or repeated
 `--sequences` options on the server command.
 
+## Start the server
+
+From the project directory, after installing and preparing the cDOT index:
+
+To start with annotations only:
+
+```sh
+.venv/bin/python -m tx_diff_vis serve --index data/cdot.sqlite
+```
+
+Add optional local assets as they become available:
+
 ```sh
 .venv/bin/python -m tx_diff_vis serve --index data/cdot.sqlite \
-  --sequences data/sequences.json --reference GRCh38=data/GRCh38.p14.fna
+  --sequences data/nm-sequence.json --reference GRCh38=data/GRCh38.p14.fna
 ```
+
+The single RefSeq catalog prepared above enables an exact sequence result only
+when a compatible exact sequence for the other transcript is also supplied.
 
 Omit options for data not available locally. Open `http://127.0.0.1:8000/` for
 the UI and `/docs` for the FastAPI documentation. The example buttons fill
 and compare BRAF isoforms, the BRAF MANE pair, and IDH1 version history. More
-examples illustrate VEGFA exon skipping, APOE 5′ and 3′ UTR changes, BCL2
-isoforms on GRCh37, and an incomplete TP53 alignment. The annotations must be
-available locally, and sequence catalogs enable exact sequence results. IGV also needs
-the selected assembly's reference FASTA. Endpoints include
+examples include VEGFA exon skipping, APOE and CFTR UTR changes, BCL2 and TP53
+isoforms, coding versus noncoding TP53, a partially aligned TP53 record, and
+single-exon noncoding MAPT. The annotations must be available locally, and
+sequence catalogs enable exact sequence results. IGV also needs the selected
+assembly's reference FASTA. Endpoints include
 `/api/v1/transcripts/{accession}`, `/api/v1/compare`, and
 `/api/v1/reference`. Coordinates in JSON are zero-based, half-open; schematic
 tooltips and IGV use one-based, inclusive coordinates. Transcript lookup returns

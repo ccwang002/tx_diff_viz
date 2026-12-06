@@ -74,7 +74,8 @@ For the requested example, [NCBI's exact `NM_001354609.2` record](https://eutils
 provides a sequence and CDS annotation. An
 [Ensembl lookup](https://rest.ensembl.org/lookup/id/ENST00000646891?expand=1)
 reported version 2 during this research; it is not a historical archive.
-The requested pair's CDS equality has not been independently established here.
+The requested pair's independently sourced CDS sequences differ, as recorded
+in the acceptance checks below.
 
 ## Existing data
 
@@ -251,9 +252,10 @@ incompatible annotation and unavailable or unsafe-to-align exact sequences must
 produce an unknown result with a reason; no sequence equality may be inferred
 from genomic structure alone.
 
-Do not add protein translation, MANE tagging, full-transcript alignment,
-HGVS normalization, or c./p./g. navigation to the first milestone. Keep only
-existing capabilities that do not complicate or misrepresent the core result.
+The high-level summary uses a bounded global transcript alignment for matching
+percentages; this is not a full-transcript variant display. Do not add protein
+translation, MANE tagging, HGVS normalization, or c./p./g. navigation to the
+first milestone.
 
 ### API and UI
 
@@ -274,8 +276,11 @@ converting only at their boundaries.
 
 The page has two accession fields, a build selector, selectable example pairs,
 a compare button, a
-same-gene/provenance summary, two strand-aware exon/CDS tracks on the same
-genomic axis, a difference legend and a compact sequence-status panel.
+same-gene/provenance summary, two closely stacked strand-aware exon/CDS tracks
+on the same genomic axis, a difference legend and a compact sequence-status
+panel. A joint interval table splits exons at CDS, UTR and exon boundaries,
+aligns the two transcripts by genomic segment, and labels matching, different,
+one-sided and unknown annotations. Incompatible axes are listed independently.
 Highlight common and unique coding spans; make UTRs distinct. At close zoom,
 show reference bases if configured. Clearly identify unavailable sequence or
 incompatible placements instead of drawing a misleading shared view. Render
@@ -362,9 +367,30 @@ integration, acceptance and final cleanup coordinated; avoid overlapping edits.
   100% and 97.31%, and the annotated CDSs match 100% on both sides. These are
   estimates rather than verified full-transcript or curated-sequence matches.
 - Additional local examples exercise VEGFA exon skipping, APOE 5′ and 3′ UTR
-  changes, BCL2 isoforms on GRCh37 and a partially aligned TP53 record on GRCh38.
+  changes, BCL2 isoforms on GRCh37, a partially aligned TP53 record, TP53
+  coding/noncoding and alternative isoforms, single-exon noncoding MAPT, and
+  cross-source CFTR UTR differences on GRCh38.
   Exact sequence results remain unknown unless the relevant sequence catalogs
   are configured; GRCh37 IGV additionally needs its own reference FASTA.
 - The Python suite passes with the local real-data checks enabled. The UI
   regression suite now checks incomplete coding projections, displayed
   sequence differences, compressed axes and the local IGV integration.
+
+## Remaining work after implementation review
+
+- Verify the full-database region sidecar and measure import, query latency,
+  storage and memory on a Raspberry Pi 5. Previous sidecar validation used
+  synthetic data and a small extracted index; the full build was denied by
+  automatic approval review.
+- Verify a clean installation of the optional cDOT/HGVS extra. The earlier Mac
+  install failed while building its PostgreSQL driver dependency; a local
+  PostgreSQL server is not required. Full provider parity, including
+  RefSeqGene/LRG mappings, also remains unverified.
+- Add configured assembly-report provenance and validation for references.
+  The present application requires exact versioned contigs and hashes FASTA
+  files, but relies on the user to choose the correct assembly. It does not
+  infer contig aliases. HGNC crosswalk usage and file checksums are now included
+  in lookup and comparison results when consulted.
+- Extend the opt-in real-data validation to measure resource usage and check
+  an independently sourced assembly report. Browser rendering was not visually
+  inspected in this environment because local browser access was unavailable.
