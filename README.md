@@ -115,8 +115,10 @@ hashing the FASTA are explicit, potentially long-running local operations.
 The local IGV.js browser requires the indexed reference for the selected build.
 It shows both transcripts, including annotated CDS and UTR intervals, in one
 track and their differences in another. Only the input contigs appear in the
-reference selector. IGV draws UTRs thinner than CDS; click an exon to see its
-classification. Unprojectable regions are identified as unknown. The exon
+reference selector. The IGV differences track shows base spans, while exon
+boundary changes are listed in the schematic. IGV draws UTRs thinner than CDS;
+click an exon to see its classification. Unprojectable regions are identified
+as unknown. The exon
 details also list projected 5′ and 3′ UTR coordinates. The schematic gives
 exon blocks equal widths, expands small features within them and shortens
 intervening gaps. Shared positions line up,

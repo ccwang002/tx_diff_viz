@@ -137,11 +137,11 @@
     const features = [];
     let limited = false;
     const tracks = [left, right];
-    const add = (span, track, label, extra = {}) => {
+    const add = (span, track, label) => {
       if (features.length >= MAX_DIFFERENCES) { limited = true; return; }
       features.push({ chr: track.feature.chr, start: span.start, end: span.end,
         name: `${track === left ? "A" : "B"} · ${label}`,
-        color: track === left ? "#a23c32" : "#6740a2", ...extra });
+        color: track === left ? "#a23c32" : "#6740a2" });
     };
     const codingComparable = codingComplete && tracks.every((track) => track.complete && !track.uncertain);
     for (const track of tracks) {
@@ -152,15 +152,6 @@
           const entire = span.start === exon.start && span.end === exon.end;
           add(span, track, entire ? "whole exon only" : "exon bases only");
         }
-      }
-      const otherBoundaries = new Set(other.feature.exons.flatMap((exon) => [exon.start, exon.end]));
-      const ownBoundaries = new Set(track.feature.exons.flatMap((exon) => [exon.start, exon.end]));
-      for (const boundary of ownBoundaries) {
-        if (otherBoundaries.has(boundary) || !other.feature.exons.some((e) => e.start < boundary && boundary < e.end)) continue;
-        add({ start: boundary, end: boundary + 1 }, track, "exon boundary", {
-          popupData: () => [{ name: "Difference", value: `${track === left ? "A" : "B"} exon boundary` },
-                            { name: "Boundary", value: `Between bases ${boundary} and ${boundary + 1}` }],
-        });
       }
       if (codingComparable) {
         for (const label of ["CDS", "5′ UTR", "3′ UTR"]) {
@@ -251,7 +242,7 @@
         : !differences.codingComparable ? " CDS and UTR differences are unavailable where projections are incomplete." : "";
       const limitWarning = differences.limited ? " Some difference features were omitted because the display limit was reached." : "";
       const noDifferences = comparable && differences.codingComparable && !differences.features.length
-        ? " No projected exon, CDS, or UTR differences were found." : "";
+        ? " No differences in projected exon, CDS, or UTR bases were found." : "";
       status.textContent = explanation + warning + differenceWarning + limitWarning + noDifferences;
     } catch (error) {
       if (generation !== state.generation) return;

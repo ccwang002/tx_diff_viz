@@ -153,10 +153,10 @@ test("identical annotations leave an empty difference track", async () => {
   data.records.right = { ...data.records.left, accession: "NM_004333.6" };
   await app.view.render(app.container, app.status, data);
   assert.equal(app.calls[0].options.tracks[1].features.length, 0);
-  assert.match(app.status.textContent, /No projected exon, CDS, or UTR differences were found/);
+  assert.match(app.status.textContent, /No differences in projected exon, CDS, or UTR bases were found/);
 });
 
-test("difference track distinguishes a whole exon and a split boundary", async () => {
+test("difference track shows a whole exon without split-boundary markers", async () => {
   const app = fixture();
   const data = comparison();
   data.records.left.exons = [{ start: 100, end: 200, coding: [{start:100,end:200}], utr5: [], utr3: [] }];
@@ -170,9 +170,21 @@ test("difference track distinguishes a whole exon and a split boundary", async (
   const whole = differences.find((f) => f.name === "B · whole exon only");
   assert.equal(whole.start, 300);
   assert.equal(whole.end, 320);
-  const boundary = differences.find((f) => f.name === "B · exon boundary");
-  assert.equal(boundary.start, 150);
-  assert.match(boundary.popupData()[1].value, /Between bases 150 and 151/);
+  assert.ok(differences.every((feature) => !feature.name.includes("boundary")));
+  assert.ok(differences.some((feature) => feature.name === "B · CDS only"));
+});
+
+test("a split boundary alone leaves the difference track empty", async () => {
+  const app = fixture();
+  const data = comparison();
+  data.records.left.exons = [{ start: 100, end: 200, coding: [{start:100,end:200}], utr5: [], utr3: [] }];
+  data.records.right.exons = [
+    { start: 100, end: 150, coding: [{start:100,end:150}], utr5: [], utr3: [] },
+    { start: 150, end: 200, coding: [{start:150,end:200}], utr5: [], utr3: [] },
+  ];
+  await app.view.render(app.container, app.status, data);
+  assert.equal(app.calls[0].options.tracks[1].features.length, 0);
+  assert.match(app.status.textContent, /No differences in projected exon, CDS, or UTR bases/);
 });
 
 test("reports missing reference, malformed records and remote reference URLs", async () => {

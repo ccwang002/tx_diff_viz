@@ -64,7 +64,8 @@ validation are recorded below. The superseded `hgvs/` prototype was removed.
    [IGV.js](https://igv.org/doc/igvjs/Browser-Creation/) view provides an
    uncompressed genomic scale using a locally configured indexed FASTA. Its
    transcript track shows both records' CDS and annotated UTRs, with a separate
-   differences track; its reference contains only the selected contigs. Hosted
+   differences track for base spans. Exon-boundary changes remain in the
+   schematic. Its reference contains only the selected contigs. Hosted
    genome and search defaults are disabled.
 
 The cDOT schema documentation linked above is generated from cDOT 0.2.40; check
