@@ -75,6 +75,37 @@ class ComparisonTests(unittest.TestCase):
         self.assertTrue(result["structure"]["coding_structure_equal"])
         self.assertEqual(result["sequence"]["status"], "unknown")
 
+    def test_exon_utrs_are_projected_in_transcript_orientation(self):
+        plus = ComparisonService(FixtureIndex(self.left, self.right)).lookup(LEFT)["record"]
+        self.assertTrue(plus["cds_complete"])
+        self.assertEqual(plus["exons"][0]["utr5"], [{"start": 100, "end": 101}])
+        self.assertEqual(plus["exons"][1]["utr3"], [{"start": 203, "end": 204}])
+        self.assertFalse(any(exon["utr_unknown"] for exon in plus["exons"]))
+
+        minus = annotation(LEFT, [[200, 204, 0, 1, 4, None], [100, 104, 1, 5, 8, None]], strand="-")
+        view = ComparisonService(FixtureIndex(minus)).lookup(LEFT)["record"]
+        self.assertEqual(view["exons"][0]["utr5"], [{"start": 203, "end": 204}])
+        self.assertEqual(view["exons"][1]["utr3"], [{"start": 100, "end": 101}])
+
+        single = annotation(LEFT, [[100, 110, 0, 1, 10, None]], cds=(3, 7))
+        exon = ComparisonService(FixtureIndex(single)).lookup(LEFT)["record"]["exons"][0]
+        self.assertEqual(exon["utr5"], [{"start": 100, "end": 103}])
+        self.assertEqual(exon["coding"], [{"start": 103, "end": 107}])
+        self.assertEqual(exon["utr3"], [{"start": 107, "end": 110}])
+
+    def test_unprojectable_utrs_are_reported_separately_from_cds(self):
+        gapped = annotation(LEFT, [[100, 104, 0, 1, 4, "M4"], [200, 204, 1, 5, 8, None]], cds=(4, 7))
+        view = ComparisonService(FixtureIndex(gapped)).lookup(LEFT)["record"]
+        self.assertTrue(view["cds_complete"])
+        self.assertTrue(view["exons"][0]["utr_unknown"])
+        self.assertEqual(view["exons"][0]["utr5"], [])
+        self.assertEqual(view["exons"][1]["utr3"], [{"start": 203, "end": 204}])
+
+        noncoding = annotation(LEFT, [[100, 104, 0, 1, 4, None]], cds=(None, None))
+        view = ComparisonService(FixtureIndex(noncoding)).lookup(LEFT)["record"]
+        self.assertFalse(view["cds_complete"])
+        self.assertTrue(view["exons"][0]["utr_unknown"])
+
     def test_incomplete_mapping_does_not_claim_unique_coding_spans(self):
         right = annotation(RIGHT, [[100, 104, 0, 1, 4, "M4"], [300, 304, 1, 5, 8, None]])
         result = ComparisonService(FixtureIndex(self.left, right)).compare(LEFT, RIGHT)

@@ -21,7 +21,7 @@ import stat
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
-from typing import BinaryIO, Mapping
+from typing import BinaryIO, Mapping, Sequence
 
 
 MAX_WINDOW_BASES = 1_000_000
@@ -320,12 +320,17 @@ class ReferenceFasta:
                 raise ReferenceChangedError(f"Reference FASTA was truncated: {self._path}")
             return data
 
-    def indexed_fasta_index(self) -> str:
-        """Return the index validated at construction, not a later changed file."""
+    def indexed_fasta_index(self, contigs: Sequence[str] | None = None) -> str:
+        """Return validated index entries, optionally restricted to exact contigs."""
         self.indexed_fasta_bytes(0, 0)
+        selected = None if contigs is None else set(contigs)
+        if selected is not None:
+            missing = selected.difference(self._entries)
+            if missing:
+                raise KeyError(f"Exact contig not found in FASTA index: {sorted(missing)[0]!r}")
         return "".join(f"{entry.name}\t{entry.length}\t{entry.offset}\t"
                        f"{entry.line_bases}\t{entry.line_width}\n"
-                       for entry in self._entries.values())
+                       for entry in self._entries.values() if selected is None or entry.name in selected)
 
     def fetch(self, contig: str, start: int, end: int, *, strand: str = "+") -> str:
         """Return [start, end) on an exact contig.

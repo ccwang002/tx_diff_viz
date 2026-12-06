@@ -87,9 +87,11 @@ def create_app(service: ComparisonService) -> FastAPI:
         return {"fasta_url": f"{base}/fasta", "index_url": f"{base}/fai"}
 
     @app.get("/api/v1/igv/reference/{assembly}/fai")
-    def igv_fasta_index(assembly: str) -> Response:
+    def igv_fasta_index(assembly: str, contig: Annotated[list[str] | None, Query()] = None) -> Response:
         try:
-            index = igv_reference(assembly).indexed_fasta_index()
+            index = igv_reference(assembly).indexed_fasta_index(contig)
+        except KeyError as exc:
+            raise ComparisonError("reference_unavailable", str(exc)) from exc
         except (ReferenceFastaError, OSError) as exc:
             raise ComparisonError("reference_error", f"Reference FASTA cannot be used: {exc}") from exc
         return Response(index, media_type="text/plain", headers={"Cache-Control": "no-store"})

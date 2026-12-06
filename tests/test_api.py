@@ -101,6 +101,23 @@ class ApiTests(unittest.TestCase):
                 headers = {"Range": "bytes=0-1"} if url == fasta_url else {}
                 self.assertEqual(client.get(url, headers=headers).status_code, 500)
 
+    def test_igv_index_is_restricted_to_requested_contigs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "genome.fa"
+            data = b">NC_000007.14\nACGTACGT\n>NC_000008.11\nTTGGCCAA\n"
+            path.write_bytes(data)
+            row7 = f"NC_000007.14\t8\t{data.index(b'ACGTACGT')}\t8\t9\n"
+            row8 = f"NC_000008.11\t8\t{data.index(b'TTGGCCAA')}\t8\t9\n"
+            Path(str(path) + ".fai").write_text(row7 + row8)
+            client = TestClient(create_app(ComparisonService(
+                self.service.annotations, references={"GRCh38": ReferenceFasta(path)})))
+            url = "/api/v1/igv/reference/GRCh38/fai"
+            self.assertEqual(client.get(url, params={"contig": "NC_000008.11"}).text, row8)
+            self.assertEqual(client.get(url, params=[("contig", "NC_000008.11"),
+                                                      ("contig", "NC_000007.14")]).text, row7 + row8)
+            self.assertEqual(client.get(url, params={"contig": "chr7"}).status_code, 503)
+            self.assertEqual(client.get(url).text, row7 + row8)
+
 
 if __name__ == "__main__":
     unittest.main()

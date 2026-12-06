@@ -210,8 +210,12 @@ def _view(record: Annotation) -> tuple[dict[str, Any], list[tuple[int, int]], bo
     covered = 0
     complete = bounds is not None and not bool(tx.get("partial"))
     for a, b, order, c, d, gap in parsed:
-        exon: dict[str, Any] = {"start": a, "end": b, "coding": [], "coding_unknown": False}
+        exon: dict[str, Any] = {"start": a, "end": b, "coding": [], "coding_unknown": False,
+                                "utr5": [], "utr3": [], "utr_unknown": bounds is None}
         if bounds:
+            def project(low: int, high: int) -> tuple[int, int]:
+                return (a + low - c, a + high - c) if strand == "+" else (b - (high - c), b - (low - c))
+
             low, high = max(c, bounds[0]), min(d, bounds[1])
             if low < high:
                 if gap or b - a != d - c:
@@ -219,12 +223,16 @@ def _view(record: Annotation) -> tuple[dict[str, Any], list[tuple[int, int]], bo
                     exon["coding_unknown"] = True
                 else:
                     covered += high - low
-                    if strand == "+":
-                        span = (a + low - c, a + high - c)
-                    else:
-                        span = (b - (high - c), b - (low - c))
+                    span = project(low, high)
                     coding.append(span)
                     exon["coding"] = _objects([span])
+            for key, low, high in (("utr5", c, min(d, bounds[0])),
+                                   ("utr3", max(c, bounds[1]), d)):
+                if low < high:
+                    if gap or b - a != d - c:
+                        exon["utr_unknown"] = True
+                    else:
+                        exon[key] = _objects([project(low, high)])
         exons.append(exon)
     if bounds and covered != bounds[1] - bounds[0]:
         complete = False
@@ -239,7 +247,8 @@ def _view(record: Annotation) -> tuple[dict[str, Any], list[tuple[int, int]], bo
         "accession": record.accession, "source": record.source,
         "source_release": record.source_release, "annotation_sha256": record.annotation_sha256,
         "record_key": record.record_key, "alignment_kind": record.alignment_kind,
-        "contig": build.get("contig"), "strand": strand, "exons": exons, "warnings": warnings,
+        "contig": build.get("contig"), "strand": strand, "exons": exons,
+        "cds_complete": complete, "warnings": warnings,
     }
     return view, coding, complete
 
