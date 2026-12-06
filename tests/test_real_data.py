@@ -28,6 +28,14 @@ class RealBrafTests(unittest.TestCase):
         self.assertEqual(result["structure"]["left_only"], [{"start": 140734596, "end": 140734616}])
         self.assertEqual(result["structure"]["right_only"], [{"start": 140726493, "end": 140726516}])
         self.assertTrue(result["structure"]["complete"])
+        summary = result["summary"]
+        self.assertFalse(summary["cds"]["match"])
+        self.assertTrue(summary["utr5"]["match"])
+        self.assertFalse(summary["utr3"]["match"])
+        self.assertEqual((summary["exon_overlap"]["shared_bases"],
+                          summary["exon_overlap"]["left_bases"],
+                          summary["exon_overlap"]["right_bases"]), (2507, 6459, 9687))
+        self.assertEqual(summary["sequence_overlap"]["identical_bases"], 5554)
         response = TestClient(create_app(self.service)).get("/api/v1/compare", params={
             "left": "ENST00000646891.2", "right": "NM_001354609.2", "assembly": "GRCh38",
         })
@@ -38,6 +46,9 @@ class RealBrafTests(unittest.TestCase):
         result = self.service.compare("ENST00000646891.2", "NM_004333.6", "GRCh38")
         self.assertEqual(result["sequence"]["status"], "equal")
         self.assertTrue(result["structure"]["coding_structure_equal"])
+        self.assertTrue(all(result["summary"][field]["match"] for field in ("cds", "utr5", "utr3")))
+        self.assertEqual(result["summary"]["exon_overlap"]["left_percent"], 100)
+        self.assertEqual(result["summary"]["sequence_overlap"]["right_percent"], 100)
         with self.assertRaises(ComparisonError) as caught:
             self.service.compare("ENST00000646891.2", "NM_001354609.2", "GRCh37")
         self.assertEqual(caught.exception.code, "not_found")

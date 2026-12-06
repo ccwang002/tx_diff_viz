@@ -4,6 +4,7 @@ import tempfile
 import unittest
 
 from tx_diff_vis import Annotation, ComparisonError, ComparisonService, ExactSequence
+from tx_diff_vis.domain import summarize_transcripts
 from tx_diff_vis.genes import GeneCrosswalk
 from tx_diff_vis.sequences import SequenceCatalog
 
@@ -108,6 +109,149 @@ class ComparisonTests(unittest.TestCase):
         result = ComparisonService(FixtureIndex(self.left, right)).compare(LEFT, RIGHT)
         self.assertFalse(result["structure"]["comparable"])
         self.assertEqual(result["structure"]["common"], [])
+
+    def test_summary_reports_cds_utrs_and_asymmetric_exonic_overlap(self):
+        right = annotation(RIGHT, [[99, 104, 0, 1, 5, None], [200, 204, 1, 6, 9, None]], cds=(2, 8))
+        catalog = SequenceCatalog([exact(LEFT, "AACCGGTT"), exact(RIGHT, "AACCGGTTA", (2, 8))])
+        summary = ComparisonService(FixtureIndex(self.left, right), catalog).compare(LEFT, RIGHT)["summary"]
+        self.assertTrue(summary["cds"]["match"])
+        self.assertFalse(summary["utr5"]["match"])
+        self.assertTrue(summary["utr3"]["match"])
+        overlap = summary["exon_overlap"]
+        self.assertEqual((overlap["shared_bases"], overlap["left_bases"], overlap["right_bases"]), (8, 8, 9))
+        self.assertEqual(overlap["left_percent"], 100)
+        self.assertAlmostEqual(overlap["right_percent"], 100 * 8 / 9)
+        self.assertIn("not sequence identity", overlap["definition"])
+        self.assertEqual(summary, summarize_transcripts(self.left, right, sequences=catalog))
+
+    def test_summary_distinguishes_exon_boundaries_from_base_coverage(self):
+        left = annotation(LEFT, [[100, 108, 0, 1, 8, None]])
+        right = annotation(RIGHT, [[100, 104, 0, 1, 4, None], [104, 108, 1, 5, 8, None]])
+        catalog = SequenceCatalog([exact(LEFT, "AACCGGTT"), exact(RIGHT, "AACCGGTT")])
+        summary = summarize_transcripts(left, right, sequences=catalog)
+        self.assertFalse(summary["cds"]["match"])
+        self.assertTrue(summary["utr5"]["match"])
+        self.assertTrue(summary["utr3"]["match"])
+        self.assertEqual(summary["exon_overlap"]["left_percent"], 100)
+        self.assertEqual(summary["exon_overlap"]["right_percent"], 100)
+
+    def test_summary_respects_minus_strand_utr_orientation(self):
+        left = annotation(LEFT, [[200, 204, 0, 1, 4, None], [100, 104, 1, 5, 8, None]], strand="-")
+        right = annotation(RIGHT, [[200, 205, 0, 1, 5, None], [100, 104, 1, 6, 9, None]],
+                           strand="-", cds=(2, 8))
+        catalog = SequenceCatalog([exact(LEFT, "AACCGGTT"), exact(RIGHT, "AACCGGTTA", (2, 8))])
+        summary = summarize_transcripts(left, right, sequences=catalog)
+        self.assertTrue(summary["cds"]["match"])
+        self.assertFalse(summary["utr5"]["match"])
+        self.assertTrue(summary["utr3"]["match"])
+        other = annotation(RIGHT, [[200, 204, 0, 1, 4, None], [99, 104, 1, 5, 9, None]], strand="-")
+        catalog = SequenceCatalog([exact(LEFT, "AACCGGTT"), exact(RIGHT, "AACCGGTTA")])
+        summary = summarize_transcripts(left, other, sequences=catalog)
+        self.assertTrue(summary["cds"]["match"])
+        self.assertTrue(summary["utr5"]["match"])
+        self.assertFalse(summary["utr3"]["match"])
+
+    def test_summary_is_unknown_when_alignments_are_incomplete(self):
+        cases = (
+            (annotation(RIGHT, [[100, 104, 0, 1, 4, "M4"], [200, 204, 1, 5, 8, None]]), "gap"),
+            (annotation(RIGHT, [[100, 104, 0, 2, 5, None], [200, 204, 1, 6, 9, None]]), "unaligned"),
+            (annotation(RIGHT, [[100, 104, 0, 1, 4, None], [200, 204, 1, 6, 9, None]]), "unaligned"),
+            (annotation(RIGHT, [[100, 104, 0, 1, 4, None], [200, 204, 1, 5, 8, None]],
+                        cds=(None, None)), "noncoding"),
+            (annotation(RIGHT, [[100, 104, 0, 1, 4, None], [200, 204, 1, 5, 8, None]],
+                        contig="NC_000007.13"), "contig"),
+            (annotation(RIGHT, [[200, 204, 0, 1, 4, None], [100, 104, 1, 5, 8, None]],
+                        strand="-"), "strand"),
+        )
+        for right, reason in cases:
+            with self.subTest(reason=reason):
+                summary = summarize_transcripts(self.left, right)
+                for key in ("cds", "utr5", "utr3"):
+                    self.assertIsNone(summary[key]["match"])
+                    self.assertIn(reason, summary[key]["reason"])
+                self.assertIsNone(summary["exon_overlap"]["left_percent"])
+
+    def test_summary_rejects_unresolved_gene_identity(self):
+        right = annotation(RIGHT, [[100, 104, 0, 1, 4, None]], gene=None)
+        with self.assertRaises(ComparisonError) as caught:
+            summarize_transcripts(self.left, right)
+        self.assertEqual(caught.exception.code, "gene_unresolved")
+
+    def test_partial_transcript_prevents_structural_comparison(self):
+        right = annotation(RIGHT, [[100, 104, 0, 1, 4, None], [200, 204, 1, 5, 8, None]])
+        right.transcript["partial"] = True
+        summary = summarize_transcripts(self.left, right)
+        self.assertIsNone(summary["cds"]["match"])
+        self.assertIn("partial", summary["cds"]["reason"])
+        self.assertIsNone(summary["exon_overlap"]["right_percent"])
+
+    def test_summary_handles_unknown_and_unaligned_transcript_ends(self):
+        right = annotation(RIGHT, [[100, 104, 0, 1, 4, None], [200, 204, 1, 5, 8, None]])
+        missing = summarize_transcripts(self.left, right)
+        self.assertTrue(missing["cds"]["match"])
+        self.assertTrue(missing["utr5"]["match"])
+        self.assertIsNone(missing["utr3"]["match"])
+        self.assertIn("unavailable", missing["utr3"]["reason"])
+        self.assertEqual(missing["exon_overlap"]["left_percent"], 100)
+        self.assertIn("aligned exons only", missing["exon_overlap"]["reason"])
+
+        catalog = SequenceCatalog([exact(LEFT, "AACCGGTT"), exact(RIGHT, "AACCGGTTA")])
+        trailing = summarize_transcripts(self.left, right, sequences=catalog)
+        self.assertTrue(trailing["cds"]["match"])
+        self.assertTrue(trailing["utr5"]["match"])
+        self.assertIsNone(trailing["utr3"]["match"])
+        self.assertIn("unaligned", trailing["utr3"]["reason"])
+        self.assertIsNone(trailing["exon_overlap"]["left_percent"])
+        self.assertIn("unaligned", trailing["exon_overlap"]["reason"])
+
+        shorter = SequenceCatalog([exact(LEFT, "AACCGGTT"), exact(RIGHT, "AACCGGT")])
+        inconsistent = summarize_transcripts(self.left, right, sequences=shorter)
+        self.assertIsNone(inconsistent["cds"]["match"])
+        self.assertIsNone(inconsistent["utr3"]["match"])
+        self.assertIsNone(inconsistent["exon_overlap"]["left_percent"])
+        self.assertIn("shorter", inconsistent["cds"]["reason"])
+
+        wrong_source = ExactSequence(RIGHT, "AACCGGTT", 1, 7, "Ensembl", "fixture",
+                                     hashlib.sha256(b"AACCGGTT").hexdigest())
+        catalog = SequenceCatalog([exact(LEFT, "AACCGGTT"), wrong_source])
+        untrusted = summarize_transcripts(self.left, right, sequences=catalog)
+        self.assertIsNone(untrusted["utr3"]["match"])
+        self.assertIn("unavailable", untrusted["utr3"]["reason"])
+        self.assertIn("aligned exons only", untrusted["exon_overlap"]["reason"])
+
+    def test_summary_compares_exact_transcript_sequences_separately(self):
+        cases = (("AACCGGTT", "AACCGGTT", 8, 100, 100),
+                 ("AACCGGTT", "AATCGGTT", 7, 87.5, 87.5),
+                 ("AACCGGTT", "AACCGGTTA", 8, 100, 100 * 8 / 9))
+        for a, b, identities, left_percent, right_percent in cases:
+            with self.subTest(left=a, right=b):
+                catalog = SequenceCatalog([exact(LEFT, a), exact(RIGHT, b)])
+                summary = ComparisonService(FixtureIndex(self.left, self.right), catalog).compare(LEFT, RIGHT)["summary"]
+                overlap = summary["sequence_overlap"]
+                self.assertEqual(overlap["identical_bases"], identities)
+                self.assertAlmostEqual(overlap["left_percent"], left_percent)
+                self.assertAlmostEqual(overlap["right_percent"], right_percent)
+                self.assertIn("global alignment", overlap["method"])
+                self.assertNotEqual(summary["exon_overlap"]["left_percent"], left_percent)
+
+    def test_sequence_percent_is_unknown_for_missing_ambiguous_or_over_limit_data(self):
+        cases = (([exact(LEFT, "AACCGGTT")], "unavailable"),
+                 ([exact(LEFT, "AACCGGTT"), exact(RIGHT, "AACCGGTN")], "ambiguous"),
+                 ([exact(LEFT, "A" * 9000), exact(RIGHT, "A" * 8999 + "C")], "limit"))
+        for entries, reason in cases:
+            with self.subTest(reason=reason):
+                summary = summarize_transcripts(self.left, self.right, sequences=SequenceCatalog(entries))
+                self.assertIsNone(summary["sequence_overlap"]["left_percent"])
+                self.assertIsNone(summary["sequence_overlap"]["right_percent"])
+                self.assertIn(reason, summary["sequence_overlap"]["reason"])
+
+    def test_sequence_percent_rejects_wrong_source(self):
+        left = ExactSequence(LEFT, "AACCGGTT", 1, 7, "RefSeq", "fixture",
+                             hashlib.sha256(b"AACCGGTT").hexdigest())
+        right = exact(RIGHT, "AACCGGTT")
+        result = summarize_transcripts(self.left, self.right, sequences=SequenceCatalog([left, right]))
+        self.assertIsNone(result["sequence_overlap"]["left_percent"])
+        self.assertIn("source", result["sequence_overlap"]["reason"])
 
     def test_crosswalk_resolves_source_gene_ids(self):
         left = annotation(LEFT, [[100, 104, 0, 1, 4, None]], gene=None)

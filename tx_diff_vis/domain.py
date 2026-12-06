@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from difflib import SequenceMatcher
 import hashlib
 import re
+from threading import Lock
 from typing import Any, Mapping, Protocol, Sequence
 
 from .reference_fasta import ReferenceFasta, ReferenceFastaError
@@ -13,6 +14,8 @@ from .reference_fasta import ReferenceFasta, ReferenceFastaError
 
 _ACCESSION = re.compile(r"^(?:ENST[0-9]+|(?:NM|NR|XM|XR)_[0-9]+)\.[1-9][0-9]*$")
 _VERSIONED_CONTIG = re.compile(r"^[A-Za-z0-9_]+\.[1-9][0-9]*$")
+_MAX_ALIGNMENT_CELLS = 75_000_000
+_ALIGNMENT_LOCK = Lock()
 
 
 class ComparisonError(ValueError):
@@ -241,6 +244,168 @@ def _view(record: Annotation) -> tuple[dict[str, Any], list[tuple[int, int]], bo
     return view, coding, complete
 
 
+def _summary_parts(record: Annotation, source: SequenceSource | None
+                   ) -> tuple[dict[str, list[tuple[int, int]]] | None, str, str]:
+    """Project CDS and UTRs per exon, preserving boundaries and transcript order."""
+    tx = record.transcript
+    build = tx["genome_builds"][record.assembly]
+    cds_start, cds_end = tx.get("start_codon"), tx.get("stop_codon")
+    if cds_start is None or cds_end is None:
+        return None, "A coding region is unavailable or the transcript is noncoding.", ""
+    if tx.get("partial"):
+        return None, "A transcript is annotated as partial.", ""
+    exons = sorted(build["exons"], key=lambda exon: exon[2])
+    cursor = 0
+    for exon in exons:
+        start, end, _, tx_start, tx_end = exon[:5]
+        gap = exon[5] if len(exon) > 5 else None
+        if gap is not None or end - start != tx_end - tx_start + 1:
+            return None, "An exon alignment has a gap or unequal transcript and genomic lengths.", ""
+        if tx_start - 1 != cursor:
+            return None, "An alignment contains unaligned transcript bases.", ""
+        cursor = tx_end
+    if cds_end > cursor:
+        return None, "The CDS extends beyond the aligned transcript.", ""
+    entry = source.lookup(record.accession) if source is not None else None
+    if entry is None or entry.accession != record.accession or entry.source.casefold() != record.source.casefold():
+        tail = "unverified"
+    elif len(entry.sequence) < cursor:
+        return None, f"Exact sequence for {record.accession} is shorter than its exon alignment.", ""
+    elif len(entry.sequence) > cursor:
+        tail = "unaligned"
+    else:
+        tail = "verified"
+    ranges = {"utr5": (0, cds_start), "cds": (cds_start, cds_end), "utr3": (cds_end, cursor)}
+    parts: dict[str, list[tuple[int, int]]] = {key: [] for key in ranges}
+    for start, end, _, tx_start, tx_end, *_ in exons:
+        transcript_start = tx_start - 1
+        for key, (lower, upper) in ranges.items():
+            low, high = max(transcript_start, lower), min(tx_end, upper)
+            if low >= high:
+                continue
+            if build["strand"] == "+":
+                genomic = (start + low - transcript_start, start + high - transcript_start)
+            else:
+                genomic = (end - (high - transcript_start), end - (low - transcript_start))
+            parts[key].append(genomic)
+    return parts, "", tail
+
+
+def _summarize_transcripts(left: Annotation, right: Annotation,
+                           left_view: Mapping[str, Any], right_view: Mapping[str, Any],
+                           sequences: SequenceSource | None) -> dict[str, Any]:
+    definition = ("Shared aligned genomic exonic bases divided by each transcript's "
+                  "annotated aligned genomic exonic bases; not sequence identity.")
+    reason = ""
+    contig = left_view["contig"]
+    if (left.assembly != right.assembly or not isinstance(contig, str)
+            or _VERSIONED_CONTIG.fullmatch(contig) is None or contig != right_view["contig"]
+            or left_view["strand"] != right_view["strand"]):
+        reason = "A shared assembly, versioned contig, and strand are required."
+        left_parts = right_parts = None
+    else:
+        left_parts, left_reason, left_tail = _summary_parts(left, sequences)
+        right_parts, right_reason, right_tail = _summary_parts(right, sequences)
+        reason = "; ".join(dict.fromkeys(filter(None, (left_reason, right_reason))))
+
+    if reason:
+        unknown = {"match": None, "reason": reason}
+        return {"cds": dict(unknown), "utr5": dict(unknown), "utr3": dict(unknown),
+                "exon_overlap": {"left_percent": None, "right_percent": None,
+                                 "shared_bases": None, "left_bases": None, "right_bases": None,
+                                 "reason": reason, "definition": definition}}
+    assert left_parts is not None and right_parts is not None
+    summary: dict[str, Any] = {}
+    for key in ("cds", "utr5", "utr3"):
+        if key == "utr3" and (left_tail != "verified" or right_tail != "verified"):
+            tail_reason = ("A transcript has unaligned 3′ sequence." if "unaligned" in (left_tail, right_tail)
+                           else "A matching exact sequence is unavailable to verify the 3′ transcript end.")
+            summary[key] = {"match": None, "reason": tail_reason}
+            continue
+        match = left_parts[key] == right_parts[key]
+        summary[key] = {"match": match,
+                        "reason": ("Projected exon intervals and boundaries match." if match else
+                                   "Projected exon intervals or boundaries differ.")}
+    left_intervals = _intervals([(exon["start"], exon["end"]) for exon in left_view["exons"]])
+    right_intervals = _intervals([(exon["start"], exon["end"]) for exon in right_view["exons"]])
+    size = lambda intervals: sum(end - start for start, end in intervals)
+    left_bases, right_bases = size(left_intervals), size(right_intervals)
+    shared = size(_intersect(left_intervals, right_intervals))
+    if "unaligned" in (left_tail, right_tail):
+        summary["exon_overlap"] = {"left_percent": None, "right_percent": None,
+                                   "shared_bases": None, "left_bases": None, "right_bases": None,
+                                   "reason": "A transcript has unaligned 3′ sequence.", "definition": definition}
+    else:
+        reason = ("Transcript ends are not verified; this describes aligned exons only."
+                  if "unverified" in (left_tail, right_tail) else "")
+        summary["exon_overlap"] = {"left_percent": 100 * shared / left_bases,
+                                   "right_percent": 100 * shared / right_bases,
+                                   "shared_bases": shared, "left_bases": left_bases,
+                                   "right_bases": right_bases, "reason": reason, "definition": definition}
+    return summary
+
+
+def _sequence_overlap(left: Annotation, right: Annotation, source: SequenceSource | None) -> dict[str, Any]:
+    """Exact full-transcript identity from the first optimal global alignment."""
+    method = ("Exact transcript sequences; first optimal Biopython global alignment "
+              "(match 2, mismatch -1, gap open -3, gap extend -1). "
+              "Identical A/C/G/T bases divided by each full transcript length.")
+    result: dict[str, Any] = {"left_percent": None, "right_percent": None,
+                              "identical_bases": None, "left_bases": None, "right_bases": None,
+                              "method": method, "reason": ""}
+    if source is None:
+        result["reason"] = "Exact transcript sequences are not configured."
+        return result
+    records = [source.lookup(left.accession), source.lookup(right.accession)]
+    for name, annotation, entry in zip(("left", "right"), (left, right), records):
+        if entry is None:
+            result["reason"] = f"Exact transcript sequence is unavailable for {annotation.accession}."
+            return result
+        if entry.accession != annotation.accession or entry.source.casefold() != annotation.source.casefold():
+            result["reason"] = f"Sequence accession or source does not match {annotation.accession}."
+            return result
+        if not entry.sequence or set(entry.sequence) - set("ACGT"):
+            result["reason"] = f"Exact transcript sequence for {annotation.accession} contains ambiguous bases."
+            return result
+        result[name + "_bases"] = len(entry.sequence)
+    first, second = records
+    assert first is not None and second is not None
+    if first.sequence == second.sequence:
+        identical = len(first.sequence)
+    elif len(first.sequence) * len(second.sequence) > _MAX_ALIGNMENT_CELLS:
+        result["reason"] = f"Exact transcript alignment exceeds the {_MAX_ALIGNMENT_CELLS:,}-cell limit."
+        return result
+    else:
+        from Bio.Align import PairwiseAligner
+        # The dynamic-programming traceback is memory intensive. Serialize
+        # alignments so concurrent requests cannot multiply its peak memory.
+        with _ALIGNMENT_LOCK:
+            aligner = PairwiseAligner(mode="global", match_score=2, mismatch_score=-1,
+                                     open_gap_score=-3, extend_gap_score=-1)
+            identical = aligner.align(first.sequence, second.sequence)[0].counts().identities
+    result["identical_bases"] = identical
+    result["left_percent"] = 100 * identical / len(first.sequence)
+    result["right_percent"] = 100 * identical / len(second.sequence)
+    return result
+
+
+def summarize_transcripts(left: Annotation, right: Annotation, *,
+                          genes: GeneResolver | None = None,
+                          sequences: SequenceSource | None = None) -> dict[str, Any]:
+    """Summarize genomic exon structure and, when available, exact transcript identity.
+
+    Requires an established same-gene identity and valid annotations. Comparisons
+    use selected annotated exon boundaries; unsupported or incomplete alignments
+    produce unknown results. No assumption is made about unannotated sequence.
+    """
+    _same_gene(left, right, genes)
+    left_view, _, _ = _view(left)
+    right_view, _, _ = _view(right)
+    summary = _summarize_transcripts(left, right, left_view, right_view, sequences)
+    summary["sequence_overlap"] = _sequence_overlap(left, right, sequences)
+    return summary
+
+
 def _sequence(record: Annotation, source: SequenceSource | None) -> tuple[str | None, str, dict[str, Any] | None]:
     if source is None or (entry := source.lookup(record.accession)) is None:
         return None, "Exact transcript sequence and compatible CDS annotation are not configured.", None
@@ -366,5 +531,8 @@ class ComparisonService:
                         "alignment_note": "Display alignment is not a normalized variant; repeated sequences can align differently."}
         sequence["left"] = aprovenance
         sequence["right"] = bprovenance
+        summary = _summarize_transcripts(a, b, av, bv, self.sequences)
+        summary["sequence_overlap"] = _sequence_overlap(a, b, self.sequences)
         return {"status": "ok", "assembly": assembly, "gene": gene,
-                "records": {"left": av, "right": bv}, "structure": structure, "sequence": sequence}
+                "records": {"left": av, "right": bv}, "structure": structure,
+                "summary": summary, "sequence": sequence}
