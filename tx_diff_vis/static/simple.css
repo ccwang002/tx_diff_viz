@@ -50,13 +50,25 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 .axis-controls button { background: #fff; color: #174b73; padding: .4rem .6rem; }
 .axis-controls button:hover:not(:disabled) { background: #e7f0f6; }
 .axis-range { color: #34495c; font-size: .9rem; }
-.track { margin: 1rem 0; padding: .9rem; border: 1px solid #d5e0e9; border-radius: .4rem; overflow-wrap: anywhere; }
+.track { margin: .35rem 0; padding: 0; overflow-wrap: anywhere; }
+.track h3 { margin: 0 0 .1rem; }
+.track .metadata { margin: 0; }
 .track svg { width: 100%; height: auto; display: block; overflow: visible; }
 .track svg text { fill: #34495c; font-size: 16px; }
 .track svg line { stroke: #34495c; stroke-width: 1.2; vector-effect: non-scaling-stroke; }
 .track svg rect { stroke: none; }
 .track svg .exon-unknown { stroke: #596a7d; stroke-width: 1; vector-effect: non-scaling-stroke; }
 .track svg rect:focus-visible { stroke: #172439; stroke-width: 2; vector-effect: non-scaling-stroke; }
+.interval-comparison { margin-top: 1.2rem; }
+.table-scroll { width: 100%; overflow-x: auto; }
+.interval-comparison table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+.interval-comparison caption { text-align: left; color: #46596b; margin: .35rem 0; }
+.interval-comparison th, .interval-comparison td { padding: .45rem .6rem; text-align: left; vertical-align: top; border-bottom: 1px solid #d5e0e9; }
+.interval-comparison th { background: #f2f5f8; }
+.interval-comparison td:first-child { white-space: nowrap; }
+.status-shared { color: #1d6262; }
+.status-different { color: #8e362c; font-weight: 600; }
+.status-unknown { color: #5b6670; }
 .igv-section { border-top: 1px solid #d5e0e9; margin-top: 1.5rem; padding-top: 1rem; }
 #igv-browser { min-width: 0; overflow-x: auto; }
 details { margin-top: .6rem; }

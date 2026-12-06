@@ -141,6 +141,45 @@ class RealExamplePairsTests(unittest.TestCase):
         self.assertEqual(result["structure"]["left_only"], [])
         self.assertEqual(result["structure"]["right_only"], [])
 
+    def test_tp53_coding_and_noncoding_transcripts(self):
+        result = self.service.compare("NM_000546.6", "NR_176326.1", "GRCh38")
+        self.assertEqual(result["gene"], {"id": "HGNC:11998", "symbol": "TP53"})
+        self.assertEqual(result["records"]["left"]["strand"], "-")
+        self.assertEqual([len(result["records"][side]["exons"]) for side in ("left", "right")], [11, 10])
+        self.assertFalse(result["structure"]["complete"])
+        self.assertIsNone(result["summary"]["cds"]["match"])
+        self.assertIn("noncoding", result["summary"]["cds"]["reason"])
+        self.assertTrue(all(exon["utr_unknown"] for exon in result["records"]["right"]["exons"]))
+
+    def test_tp53_ensembl_isoforms_have_different_coding_exons(self):
+        result = self.service.compare("ENST00000269305.9", "ENST00000359597.8", "GRCh38")
+        self.assertEqual(result["gene"], {"id": "HGNC:11998", "symbol": "TP53"})
+        self.assertEqual(result["records"]["left"]["strand"], "-")
+        self.assertEqual([len(result["records"][side]["exons"]) for side in ("left", "right")], [11, 9])
+        self.assertTrue(result["structure"]["complete"])
+        self.assertFalse(result["summary"]["cds"]["match"])
+        self.assertEqual(result["sequence"]["status"], "unknown")
+
+    def test_mapt_single_exon_noncoding_transcripts(self):
+        result = self.service.compare("ENST00000572440.1", "ENST00000576238.1", "GRCh38")
+        self.assertEqual(result["gene"], {"id": "HGNC:6893", "symbol": "MAPT"})
+        self.assertEqual(result["records"]["left"]["strand"], "+")
+        self.assertEqual([len(result["records"][side]["exons"]) for side in ("left", "right")], [1, 1])
+        self.assertFalse(result["structure"]["complete"])
+        self.assertIsNone(result["summary"]["cds"]["match"])
+        self.assertIn("noncoding", result["summary"]["cds"]["reason"])
+
+    def test_cftr_cross_source_cds_match_and_5prime_utr_difference(self):
+        result = self.service.compare("ENST00000003084.10", "NM_000492.4", "GRCh38")
+        self.assertEqual(result["gene"], {"id": "HGNC:1884", "symbol": "CFTR"})
+        self.assertEqual(result["records"]["left"]["source"], "Ensembl")
+        self.assertEqual(result["records"]["right"]["source"], "RefSeq")
+        self.assertTrue(result["structure"]["complete"])
+        self.assertTrue(result["summary"]["cds"]["match"])
+        self.assertFalse(result["summary"]["utr5"]["match"])
+        self.assertTrue(result["summary"]["utr3"]["match"])
+        self.assertEqual(result["sequence"]["status"], "unknown")
+
 
 if __name__ == "__main__":
     unittest.main()

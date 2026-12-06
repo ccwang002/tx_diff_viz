@@ -104,8 +104,12 @@ test("fetches encoded exact versions and renders two aligned tracks with CDS and
   assert.match(app.tracks.textContent, /Left warning/);
   assert.match(app.tracks.textContent, /Strand: \+/);
   assert.match(app.tracks.textContent, /Strand: −/);
-  assert.match(app.tracks.textContent, /Exon 1: 101–110; CDS 103–109/);
+  assert.match(app.tracks.textContent, /Exon 1 \(101–110\) · CDS/);
   assert.equal(tag(app.tracks, "svg").length, 2);
+  assert.deepEqual(tag(app.tracks, "svg").map((svg) => svg.attributes.viewBox), ["0 20 1000 80", "0 20 1000 80"]);
+  const groupChildren = byClass(app.tracks, "axis-group")[0].children;
+  const secondTrack = groupChildren.findIndex((child) => child.className === "track" && child.textContent.includes("B ·"));
+  assert.ok(groupChildren.findIndex((child) => child.className === "track-warnings") > secondTrack);
   assert.equal(byClass(app.tracks, "axis-group").length, 1);
   assert.equal(byClass(app.tracks, "cds-common").length, 4);
   assert.equal(byClass(app.tracks, "cds-left").length, 1);
@@ -276,6 +280,10 @@ test("example buttons fill accessions and selected build, then compare immediate
     ["example-apoe-utr3", "NM_001302689.1", "NM_001302689.2", "GRCh38", "APOE · 3′ UTR version change · GRCh38"],
     ["example-bcl2-isoforms", "NM_000633.3", "NM_000657.3", "GRCh37", "BCL2 · isoforms · GRCh37"],
     ["example-tp53-partial", "NM_000546.2", "ENST00000269305.8", "GRCh38", "TP53 · incomplete alignment · GRCh38"],
+    ["example-tp53-noncoding", "NM_000546.6", "NR_176326.1", "GRCh38", "TP53 · coding and noncoding · GRCh38"],
+    ["example-tp53-isoforms", "ENST00000269305.9", "ENST00000359597.8", "GRCh38", "TP53 · alternative isoforms · GRCh38"],
+    ["example-mapt-single", "ENST00000572440.1", "ENST00000576238.1", "GRCh38", "MAPT · single-exon noncoding · GRCh38"],
+    ["example-cftr-utr", "ENST00000003084.10", "NM_000492.4", "GRCh38", "CFTR · cross-source 5′ UTR difference · GRCh38"],
   ];
   for (const [id, left, right, assembly, label] of examples) {
     assert.ok(html.includes(`<button id="${id}" type="button">${label}</button>`));
@@ -291,7 +299,7 @@ test("example buttons fill accessions and selected build, then compare immediate
   }
   assert.equal(requests.length, examples.length);
   assert.match(html, /role="group" aria-label="Example comparisons"/);
-  assert.match(html, /<details class="more-examples">\s*<summary>Explore 5 more examples<\/summary>/);
+  assert.match(html, /<details class="more-examples">\s*<summary>Explore 9 more examples<\/summary>/);
   assert.match(html, /role="group" aria-label="More example comparisons"/);
   assert.match(html, /require local cDOT annotations/);
   assert.match(html, /exact sequences may be unavailable/);
@@ -584,7 +592,39 @@ test("suppresses UTR difference coloring for missing or incomplete projections",
   assert.equal(byClass(app.tracks, "utr-left").length + byClass(app.tracks, "utr-right").length, 0);
 });
 
-test("exon details show projected 5′ and 3′ UTR intervals on both strands", async () => {
+test("the joint table splits mixed exons, aligns alternative boundaries and shows skipped exons", async () => {
+  const data = comparison();
+  data.records.left.exons = [
+    { start: 100, end: 110, coding: [{ start: 104, end: 110 }], utr5: [{ start: 100, end: 104 }], utr3: [], utr_unknown: false },
+    { start: 200, end: 210, coding: [{ start: 200, end: 210 }], utr5: [], utr3: [], utr_unknown: false },
+    { start: 300, end: 310, coding: [], utr5: [], utr3: [{ start: 300, end: 310 }], utr_unknown: false },
+    { start: 400, end: 410, coding: [{ start: 400, end: 410 }], utr5: [], utr3: [], utr_unknown: false },
+  ];
+  data.records.right.strand = "+";
+  data.records.right.exons = [
+    { start: 100, end: 104, coding: [], utr5: [{ start: 100, end: 104 }], utr3: [], utr_unknown: false },
+    { start: 104, end: 110, coding: [{ start: 104, end: 110 }], utr5: [], utr3: [], utr_unknown: false },
+    { start: 300, end: 310, coding: [], utr5: [], utr3: [{ start: 300, end: 310 }], utr_unknown: false },
+    { start: 400, end: 410, coding: [{ start: 400, end: 405 }], utr5: [], utr3: [{ start: 405, end: 410 }], utr_unknown: false },
+  ];
+  const app = fixture(async () => response(data));
+  await app.submit();
+  const sections = byClass(app.tracks, "interval-comparison");
+  assert.equal(sections.length, 1);
+  assert.equal(tag(sections[0], "table").length, 1);
+  const rows = tag(sections[0], "tbody")[0].children.map((row) => row.children.map((cell) => cell.textContent));
+  assert.deepEqual(rows.map((row) => row[0]), ["7:101–104", "7:105–110", "7:201–210", "7:301–310", "7:401–405", "7:406–410"]);
+  assert.deepEqual(rows[0].slice(1), ["Exon 1 (101–110) · 5′ UTR", "Exon 1 (101–104) · 5′ UTR", "Shared 5′ UTR; exon boundaries differ"]);
+  assert.deepEqual(rows[1].slice(1), ["Exon 1 (101–110) · CDS", "Exon 2 (105–110) · CDS", "Shared CDS; exon boundaries differ"]);
+  assert.deepEqual(rows[2].slice(1), ["Exon 2 (201–210) · CDS", "—", "A-only exonic segment"]);
+  assert.equal(rows[3][3], "Shared 3′ UTR");
+  assert.equal(rows[5][3], "Different: CDS / 3′ UTR");
+  assert.equal(byClass(sections[0], "status-different").length, 4);
+  assert.equal(byClass(sections[0], "status-shared").length, 2);
+  assert.doesNotMatch(app.tracks.textContent, /Exon boundaries, CDS and UTR intervals|CDS comparison intervals/);
+});
+
+test("the table lists incompatible strands independently with transcript-order numbering", async () => {
   const data = comparison();
   data.records.left.strand = "+";
   data.records.left.exons = [
@@ -607,13 +647,12 @@ test("exon details show projected 5′ and 3′ UTR intervals on both strands", 
   data.structure = { ...data.structure, comparable: false, reason: "Different strands" };
   const app = fixture(async () => response(data));
   await app.submit();
-  const [left, right] = byClass(app.tracks, "track");
-  assert.match(left.textContent, /Exon boundaries, CDS and UTR intervals/);
-  assert.match(left.textContent, /Exon 1: 101–110; CDS 105–110; 5′ UTR 101–104; 3′ UTR none/);
-  assert.match(left.textContent, /Exon 2: 201–210; CDS 201–210; 5′ UTR none; 3′ UTR none/);
-  assert.match(left.textContent, /Exon 3: 301–310; no CDS; 5′ UTR none; 3′ UTR 301–310/);
-  assert.match(right.textContent, /Exon 1: 301–310; CDS 301–306; 5′ UTR 307–310; 3′ UTR none/);
-  assert.match(right.textContent, /Exon 3: 101–110; no CDS; 5′ UTR none; 3′ UTR 101–110/);
+  const table = byClass(app.tracks, "interval-comparison")[0];
+  const rows = tag(table, "tbody")[0].children.map((row) => row.children.map((cell) => cell.textContent));
+  assert.match(table.textContent, /intervals are listed separately/);
+  assert.deepEqual(rows[0], ["7:101–104", "Exon 1 (101–110) · 5′ UTR", "Not compared", "Comparison unknown"]);
+  assert.deepEqual(rows[4], ["7:307–310", "Not compared", "Exon 1 (301–310) · 5′ UTR", "Comparison unknown"]);
+  assert.ok(rows.some((row) => row[0] === "7:101–110" && row[2] === "Exon 3 (101–110) · 3′ UTR"));
 });
 
 test("exon details preserve known UTR pieces and report unprojectable pieces as unknown", async () => {
@@ -634,11 +673,33 @@ test("exon details preserve known UTR pieces and report unprojectable pieces as 
   assert.equal(byClass(left, "exon-unknown").length, 5);
   assert.equal(byClass(left, "utr-base").length, 1);
   assert.equal(byClass(left, "cds-base").length, 1);
-  assert.match(left.textContent, /Exon 1: 101–110; coding classification unknown; 5′ UTR 101–102; 3′ UTR unknown; additional UTR coordinates unknown/);
-  assert.match(left.textContent, /Exon 2: 201–210; no CDS; 5′ UTR unknown; 3′ UTR unknown/);
-  assert.match(left.textContent, /Exon 3: 301–310; no CDS; 5′ UTR unknown; 3′ UTR unknown/);
-  assert.match(left.textContent, /Exon 4: 401–410; no CDS; 5′ UTR unknown; 3′ UTR unknown/);
-  assert.match(left.textContent, /Exon 5: 501–510; CDS 501–505; 5′ UTR unknown; 3′ UTR unknown/);
+  const table = byClass(app.tracks, "interval-comparison")[0];
+  assert.match(table.textContent, /Exon 1 \(101–110\) · 5′ UTR \(other UTR positions unknown\)/);
+  assert.match(table.textContent, /Exon 2 \(201–210\) · classification unknown/);
+  assert.match(table.textContent, /Exon 3 \(301–310\) · classification unknown/);
+  assert.match(table.textContent, /Exon 4 \(401–410\) · classification unknown/);
+  assert.match(table.textContent, /Exon 5 \(501–510\) · CDS \(other UTR positions unknown\)/);
+  assert.doesNotMatch(table.textContent, /Shared CDS|A-only exonic segment|B-only exonic segment/);
+});
+
+test("joint table follows minus-strand order and suppresses unverified UTR comparisons", async () => {
+  const data = comparison();
+  data.records.left.strand = "-";
+  const exons = [
+    { start: 200, end: 210, coding: [{ start: 200, end: 206 }],
+      utr5: [{ start: 206, end: 210 }], utr3: [], utr_unknown: false },
+    { start: 100, end: 110, coding: [], utr5: [],
+      utr3: [{ start: 100, end: 110 }], utr_unknown: false },
+  ];
+  data.records.left.exons = exons;
+  data.records.right.exons = exons;
+  data.summary.utr3 = { match: null };
+  const app = fixture(async () => response(data));
+  await app.submit();
+  const rows = tag(byClass(app.tracks, "interval-comparison")[0], "tbody")[0].children
+    .map((row) => row.children.map((cell) => cell.textContent));
+  assert.deepEqual(rows.map((row) => row[0]), ["7:207–210", "7:201–206", "7:101–110"]);
+  assert.deepEqual(rows.map((row) => row[3]), ["Shared 5′ UTR", "Shared CDS", "Comparison unknown"]);
 });
 
 test("opposite strands on the same contig retain an aligned axis without comparison colors", async () => {
@@ -663,7 +724,7 @@ test("renders unknown coding and incomplete structure honestly", async () => {
   const app = fixture(async () => response(data));
   await app.submit();
   assert.match(app.summary.textContent, /incomplete/i);
-  assert.match(app.tracks.textContent, /coding.*unknown/i);
+  assert.match(app.tracks.textContent, /classification unknown/i);
   assert.equal(byClass(app.tracks, "exon-unknown").length, 4);
 });
 

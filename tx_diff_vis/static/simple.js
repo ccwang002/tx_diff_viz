@@ -7,6 +7,7 @@
   const MAX_CODING = 1200;
   const MAX_SEGMENTS = 2000;
   const MAX_OVERLAYS = 2500;
+  const MAX_TABLE_ROWS = 5000;
   const form = document.getElementById("compare-form");
   const status = document.getElementById("request-status");
   const error = document.getElementById("error");
@@ -127,6 +128,8 @@
         utr5: utrKnown ? mergeIntervals(utr5) : [], utr3: utrKnown ? mergeIntervals(utr3) : [],
         utrUnknown: !utrKnown || raw.utr_unknown });
     }
+    const ordered = exons.slice().sort((a, b) => a.start - b.start || a.end - b.end);
+    if (ordered.some((exon, index) => index && exon.start < ordered[index - 1].end)) state.limited = true;
     return { record, exons, limited: state.limited };
   }
 
@@ -292,21 +295,24 @@
     card.append(element("p",
       `Source: ${text(record.source)} · Release: ${text(record.source_release)} · Contig: ${text(record.contig)} · Strand: ${strandLabel(record.strand)}`,
       "metadata"));
+    const notices = [];
     const warnings = Array.isArray(record.warnings) ? record.warnings : [];
     if (warnings.length) {
-      card.append(element("p", "Warnings:"));
+      const block = element("div", undefined, "track-warnings");
+      block.append(element("p", `Transcript ${sideLabel} warnings:`));
       const list = element("ul", undefined, "warnings");
       for (const warning of warnings.slice(0, 50)) {
         list.append(element("li", typeof warning === "string" ? warning : JSON.stringify(warning)));
       }
       if (warnings.length > 50) list.append(element("li", `${warnings.length - 50} additional warnings omitted.`));
-      card.append(list);
+      block.append(list);
+      notices.push(block);
     }
     if (data.limited) {
-      card.append(element("p", "Display incomplete: some exons or coding intervals were invalid or exceeded the display limit. Unclassified exons are outlined.", "notice"));
+      notices.push(element("p", `Transcript ${sideLabel}: Display incomplete; some exons or coding intervals were invalid or exceeded the display limit. Unclassified exons are outlined.`, "notice"));
     }
     const svg = svgElement("svg", {
-      viewBox: "0 0 1000 135",
+      viewBox: "0 20 1000 80",
       role: "group",
       "aria-label": `Transcript ${sideLabel} schematic for ${text(record.accession)}. Exon, CDS and UTR intervals are listed below.`,
     });
@@ -319,29 +325,11 @@
       ...uniqueCoding.map((span) => ({ ...span, kind: side })),
     ];
     if (overlays.length > MAX_OVERLAYS) {
-      card.append(element("p", "Display incomplete: some CDS classification spans exceed the display limit and are not drawn.", "notice"));
-    }
-    const exonLines = exons.map((exon) => {
-      const codingLabel = exon.known
-        ? (exon.coding.length ? `CDS ${exon.coding.map(coordinates).join(", ")}` : "no CDS")
-        : "coding classification unknown";
-      const utrLabel = (name, parts) => `${name} ${parts.length
-        ? parts.map(coordinates).join(", ") : exon.utrUnknown ? "unknown" : "none"}`;
-      const uncertainty = exon.utrUnknown && (exon.utr5.length || exon.utr3.length)
-        ? "; additional UTR coordinates unknown" : "";
-      return `Exon ${exon.number}: ${coordinates(exon)}; ${codingLabel}; ` +
-        `${utrLabel("5′ UTR", exon.utr5)}; ${utrLabel("3′ UTR", exon.utr3)}${uncertainty}`;
-    });
-    card.append(makeDetails("Exon boundaries, CDS and UTR intervals", exonLines));
-    if (comparable) {
-      const lines = [
-        ...commonCoding.map((span) => `Common CDS: ${coordinates(span)}`),
-        ...uniqueCoding.map((span) => `${sideLabel}-only CDS: ${coordinates(span)}`),
-      ];
-      card.append(makeDetails("CDS comparison intervals", lines));
+      notices.push(element("p", "Display incomplete: some CDS classification spans exceed the display limit and are not drawn.", "notice"));
     }
     return { card, svg, exons, coding, overlays: overlays.slice(0, MAX_OVERLAYS), utrOverlays: [],
-             sideLabel, strand: record.strand, contig: record.contig, limited: data.limited };
+             sideLabel, strand: record.strand, contig: record.contig,
+             cardAccession: record.accession, limited: data.limited, notices };
   }
 
   // Normalize each connected union-of-exons block to equal width. Within each
@@ -452,7 +440,7 @@
                 `${track.sideLabel}-only annotated ${span.type === "utr5" ? "5′" : "3′"} UTR`, span.exon);
     }
     const direction = track.strand === "+" ? "5′ → 3′ (+ strand)" : track.strand === "-" ? "3′ ← 5′ (− strand)" : "Strand unknown";
-    svg.append(svgElement("text", { x: left, y: 110, class: "strand-label" }, direction));
+    svg.append(svgElement("text", { x: left, y: 90, class: "strand-label" }, direction));
   }
 
   function utrFeatures(track) {
@@ -533,6 +521,7 @@
         track.svg.hidden = true;
         group.append(track.card);
       }
+      for (const track of trackViews) group.append(...track.notices);
       return group;
     }
     const paired = trackViews.length === 2 && trackViews.every((track) => !track.limited && track.exons.length) &&
@@ -554,7 +543,7 @@
           }
         }
         if (track.utrOverlays.length > MAX_OVERLAYS) {
-          track.card.append(element("p", "Display incomplete: some UTR difference spans exceed the display limit and are not drawn.", "notice"));
+          track.notices.push(element("p", "Display incomplete: some UTR difference spans exceed the display limit and are not drawn.", "notice"));
           track.utrOverlays = track.utrOverlays.slice(0, MAX_OVERLAYS);
         }
       }
@@ -581,6 +570,7 @@
     }
     group.append(controls, range);
     for (const track of trackViews) group.append(track.card);
+    for (const track of trackViews) group.append(...track.notices);
     if (paired) {
       group.append(differenceAnnotations(trackViews, usableCoding, utrAvailability));
     }
@@ -619,6 +609,102 @@
     }
     update();
     return group;
+  }
+
+  function intervalTable(left, right, comparable, complete, utrAvailability) {
+    const section = element("section", undefined, "interval-comparison");
+    section.append(element("h3", "Exon, CDS and UTR comparison"));
+    section.append(element("p", "Each row is split at exon and feature boundaries. Coordinates are 1-based and inclusive; exon numbers follow each transcript from 5′ to 3′.", "hint"));
+    const aligned = comparable && left.strand === right.strand && ["+", "-"].includes(left.strand);
+    const safe = aligned && complete && !left.limited && !right.limited;
+    if (!aligned) section.append(element("p", "The records cannot be compared on one axis; their intervals are listed separately.", "notice"));
+    else if (!safe) section.append(element("p", "Some projections are incomplete; interval differences are unknown.", "notice"));
+
+    function pieces(group) {
+      const boundaries = new Set();
+      for (const track of group) for (const exon of track.exons) {
+        for (const span of [exon, ...exon.coding, ...exon.utr5, ...exon.utr3]) {
+          boundaries.add(span.start);
+          boundaries.add(span.end);
+        }
+      }
+      const sorted = [...boundaries].sort((a, b) => a - b);
+      const spans = [];
+      for (let i = 1; i < sorted.length; i++) {
+        const span = { start: sorted[i - 1], end: sorted[i] };
+        if (group.some((track) => track.exons.some((exon) => exon.start <= span.start && exon.end >= span.end))) spans.push(span);
+      }
+      if (group[0].strand === "-") spans.reverse();
+      return spans;
+    }
+    function feature(track, span) {
+      const exons = track.exons.filter((exon) => exon.start <= span.start && exon.end >= span.end);
+      if (!exons.length) return null;
+      if (exons.length !== 1) return { label: "Overlapping exons · classification unknown", kind: "unknown" };
+      const exon = exons[0];
+      const contains = (parts) => parts.some((part) => part.start <= span.start && part.end >= span.end);
+      let kind = "unknown";
+      if (contains(exon.coding)) kind = "CDS";
+      else if (contains(exon.utr5)) kind = "5′ UTR";
+      else if (contains(exon.utr3)) kind = "3′ UTR";
+      const uncertainty = exon.utrUnknown && kind !== "unknown" ? " (other UTR positions unknown)" : "";
+      return { exon, kind, uncertain: !exon.known || exon.utrUnknown,
+        label: `Exon ${exon.number} (${coordinates(exon)}) · ${kind === "unknown" ? "classification unknown" : kind}${uncertainty}` };
+    }
+    function status(a, b) {
+      if (!safe) return "Comparison unknown";
+      if (!a) return "B-only exonic segment";
+      if (!b) return "A-only exonic segment";
+      const permitted = (item) => item.kind === "CDS" ? item.exon.known :
+        item.kind === "5′ UTR" ? !item.uncertain && utrAvailability.utr5 :
+        item.kind === "3′ UTR" ? !item.uncertain && utrAvailability.utr3 : false;
+      if (!permitted(a) || !permitted(b)) return "Comparison unknown";
+      const boundary = a.exon.start !== b.exon.start || a.exon.end !== b.exon.end
+        ? "; exon boundaries differ" : "";
+      return (a.kind === b.kind ? `Shared ${a.kind}` : `Different: ${a.kind} / ${b.kind}`) + boundary;
+    }
+
+    const table = element("table");
+    const caption = element("caption", "Genomic segments and transcript annotations");
+    table.append(caption);
+    const head = element("thead"), header = element("tr");
+    for (const label of ["Genomic interval", `Transcript A · ${text(left.cardAccession)}`,
+                         `Transcript B · ${text(right.cardAccession)}`, "Status"]) {
+      const cell = element("th", label);
+      cell.setAttribute("scope", "col");
+      header.append(cell);
+    }
+    head.append(header);
+    table.append(head);
+    const body = element("tbody");
+    const rows = [];
+    if (aligned) {
+      for (const span of pieces([left, right])) rows.push({ span, a: feature(left, span), b: feature(right, span), contig: left.contig });
+    } else {
+      for (const [track, side] of [[left, "a"], [right, "b"]]) {
+        for (const span of pieces([track])) rows.push({ span, [side]: feature(track, span), contig: track.contig });
+      }
+    }
+    for (const row of rows.slice(0, MAX_TABLE_ROWS)) {
+      const tr = element("tr");
+      const outcome = status(row.a, row.b);
+      for (const value of [`${text(row.contig)}:${coordinates(row.span)}`,
+                           row.a ? row.a.label : aligned ? (left.limited ? "Unknown" : "—") : "Not compared",
+                           row.b ? row.b.label : aligned ? (right.limited ? "Unknown" : "—") : "Not compared"]) {
+        tr.append(element("td", value));
+      }
+      const statusClass = outcome === "Comparison unknown" ? "status-unknown" :
+        outcome.startsWith("Shared") && !outcome.includes("boundaries differ") ? "status-shared" : "status-different";
+      tr.append(element("td", outcome, statusClass));
+      body.append(tr);
+    }
+    table.append(body);
+    const wrapper = element("div", undefined, "table-scroll");
+    wrapper.append(table);
+    section.append(wrapper);
+    if (!rows.length) section.append(element("p", "No valid exon intervals are available.", "notice"));
+    if (rows.length > MAX_TABLE_ROWS) section.append(element("p", `Showing the first ${MAX_TABLE_ROWS.toLocaleString("en-US")} of ${rows.length.toLocaleString("en-US")} interval rows.`, "notice"));
+    return section;
   }
 
   function render(data) {
@@ -666,6 +752,8 @@
       tracks.append(axisGroup([leftTrack], "Transcript A independent genomic axis"));
       tracks.append(axisGroup([rightTrack], "Transcript B independent genomic axis"));
     }
+    tracks.append(intervalTable(leftTrack, rightTrack, comparable,
+                                structure.complete === true && !limits.limited, utrAvailability));
     result.hidden = false;
     if (globalThis.TxDiffIgvView) {
       globalThis.TxDiffIgvView.render(document.getElementById("igv-browser"),
@@ -740,6 +828,10 @@
     ["example-apoe-utr3", "NM_001302689.1", "NM_001302689.2", "GRCh38"],
     ["example-bcl2-isoforms", "NM_000633.3", "NM_000657.3", "GRCh37"],
     ["example-tp53-partial", "NM_000546.2", "ENST00000269305.8", "GRCh38"],
+    ["example-tp53-noncoding", "NM_000546.6", "NR_176326.1", "GRCh38"],
+    ["example-tp53-isoforms", "ENST00000269305.9", "ENST00000359597.8", "GRCh38"],
+    ["example-mapt-single", "ENST00000572440.1", "ENST00000576238.1", "GRCh38"],
+    ["example-cftr-utr", "ENST00000003084.10", "NM_000492.4", "GRCh38"],
   ]) {
     document.getElementById(id).addEventListener("click", () => {
       document.getElementById("left").value = left;
