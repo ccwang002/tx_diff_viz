@@ -116,6 +116,20 @@
     return out;
   }
 
+  function subtractIntervals(span, others) {
+    let cursor = span.start;
+    const result = [];
+    for (const other of others) {
+      if (other.end <= cursor) continue;
+      if (other.start >= span.end) break;
+      if (cursor < other.start) result.push({ start: cursor, end: Math.min(span.end, other.start) });
+      cursor = Math.max(cursor, other.end);
+      if (cursor >= span.end) break;
+    }
+    if (cursor < span.end) result.push({ start: cursor, end: span.end });
+    return result;
+  }
+
   function strandLabel(strand) {
     if (strand === "+" || strand === 1 || strand === "1") return "+ (→ increasing genomic coordinates)";
     if (strand === "-" || strand === -1 || strand === "-1") return "− (← decreasing genomic coordinates)";
@@ -257,28 +271,34 @@
       ];
       card.append(makeDetails("CDS comparison intervals", lines));
     }
-    return { card, svg, exons, coding, overlays: overlays.slice(0, MAX_OVERLAYS), sideLabel };
+    return { card, svg, exons, coding, overlays: overlays.slice(0, MAX_OVERLAYS),
+             sideLabel, strand: record.strand, limited: data.limited };
   }
 
-  // Build one monotonic axis from the union of displayed exons. A gap is
-  // compressed only if neither transcript has an exon there, so homologous
-  // genomic positions always retain the same x-coordinate in both tracks.
-  function schematicAxis(exons) {
+  // Normalize each connected union-of-exons block to equal width. Within each
+  // block, split at both records' exon and CDS edges, then give every piece
+  // equal width. The same monotonic mapping is used by both tracks: this
+  // preserves genomic alignment even for overlapping alternative exons.
+  function schematicAxis(exons, tracks) {
     const spans = mergeIntervals(exons);
-    const sizes = spans.map((span) => span.end - span.start).sort((a, b) => a - b);
-    const gapCap = Math.max(1, sizes[Math.floor(sizes.length / 2)] / 4);
+    const boundaries = tracks.flatMap((track) => [
+      ...track.exons.flatMap((exon) => [exon.start, exon.end]),
+      ...track.coding.flatMap((span) => [span.start, span.end]),
+      ...track.overlays.flatMap((span) => [span.start, span.end]),
+    ]).sort((a, b) => a - b);
     const segments = [];
     let length = 0;
-    function add(start, end, compressed) {
-      const genomicLength = end - start;
-      const displayLength = compressed ? Math.min(genomicLength, gapCap) : genomicLength;
+    function add(start, end, displayLength, compressed) {
       segments.push({ start, end, displayStart: length, displayEnd: length + displayLength,
-                      compressed: compressed && displayLength < genomicLength });
+                      compressed });
       length += displayLength;
     }
     for (const [index, span] of spans.entries()) {
-      if (index) add(spans[index - 1].end, span.start, true);
-      add(span.start, span.end, false);
+      if (index) add(spans[index - 1].end, span.start, 18, true);
+      const cuts = [span.start, ...boundaries.filter((p) => p > span.start && p < span.end), span.end];
+      const unique = [...new Set(cuts)];
+      const width = 100 / (unique.length - 1);
+      for (let i = 0; i < unique.length - 1; i++) add(unique[i], unique[i + 1], width, false);
     }
     function locate(value, key) {
       let low = 0;
@@ -307,7 +327,7 @@
     const svg = track.svg;
     svg.replaceChildren();
     svg.append(svgElement("title", {}, `Track ${track.sideLabel}, genomic coordinates ${coordinates(genomicView)}`));
-    svg.append(svgElement("desc", {}, "Exons are shown as rectangles with coding regions overlaid. Vertical marks denote exon boundaries. Gaps between displayed exons are shortened."));
+    svg.append(svgElement("desc", {}, "Exons are shown as rectangles with coding regions overlaid. Exon blocks have equal widths; feature segments within each block are evenly sized, and gaps are shortened. The axis is not to scale."));
     const left = 80;
     const width = 840;
     const x = (position) => left + (position - view.start) / (view.end - view.start) * width;
@@ -343,12 +363,6 @@
       const label = span.kind === "common" ? "Common CDS" : `${track.sideLabel}-only CDS`;
       rectangle(span, 39, 30, `cds-${span.kind}`, label);
     }
-    for (const exon of track.exons) {
-      const start = axis.display(exon.start);
-      const end = axis.display(exon.end);
-      if (start >= view.start && start < view.end) line(x(start), 35, x(start), 73, "exon-edge");
-      if (end > view.start && end <= view.end) line(x(end), 35, x(end), 73, "exon-edge");
-    }
     line(left, 92, left + width, 92);
     const ticks = new Set();
     for (let i = 0; i <= 4; i++) {
@@ -364,7 +378,84 @@
     }
   }
 
-  function axisGroup(trackViews, label) {
+  function utrFeatures(track) {
+    const first = track.coding[0].start;
+    const last = track.coding[track.coding.length - 1].end;
+    const result = { utr5: [], utr3: [] };
+    for (const exon of track.exons) {
+      for (const part of subtractIntervals(exon, exon.coding)) {
+        if (part.start < first) {
+          result[track.strand === "+" ? "utr5" : "utr3"].push({
+            start: part.start, end: Math.min(part.end, first),
+          });
+        }
+        if (part.end > last) {
+          result[track.strand === "+" ? "utr3" : "utr5"].push({
+            start: Math.max(part.start, last), end: part.end,
+          });
+        }
+      }
+    }
+    return result;
+  }
+
+  function differenceAnnotations(tracks, codingComparable) {
+    const labels = [];
+    function describe(track, feature, others, name) {
+      for (const span of subtractIntervals(feature, others)) {
+        const whole = span.start === feature.start && span.end === feature.end;
+        let location;
+        if (whole) location = name === "exon" ? "whole exon" : `entire ${name} segment`;
+        else if (span.start === feature.start || span.end === feature.end) {
+          const lowEnd = span.start === feature.start;
+          const fivePrime = track.strand === "+" ? lowEnd : !lowEnd;
+          location = `${fivePrime ? "5′" : "3′"} end of ${name}${name === "exon" ? "" : " segment"}`;
+        } else location = `internal ${name}${name === "exon" ? "" : " segment"}`;
+        labels.push(`${track.sideLabel}: ${location}, ${coordinates(span)} (${(span.end - span.start).toLocaleString("en-US")} bp)`);
+      }
+    }
+    for (let index = 0; index < 2; index++) {
+      const track = tracks[index];
+      const other = tracks[1 - index];
+      const otherExons = mergeIntervals(other.exons);
+      for (const exon of track.exons) describe(track, exon, otherExons, "exon");
+
+      // An exon boundary can differ even when both exon unions are identical.
+      const otherBoundaries = new Set(other.exons.flatMap((exon) => [exon.start, exon.end]));
+      const ownBoundaries = new Set(track.exons.flatMap((exon) => [exon.start, exon.end]));
+      for (const boundary of [...ownBoundaries].sort((a, b) => a - b)) {
+        if (!otherBoundaries.has(boundary) && other.exons.some((exon) => exon.start < boundary && boundary < exon.end)) {
+          labels.push(`${track.sideLabel}: exon boundary between ${boundary.toLocaleString("en-US")} and ${(boundary + 1).toLocaleString("en-US")}; ${other.sideLabel} exon continues`);
+        }
+      }
+      if (codingComparable) {
+        for (const exon of track.exons) {
+          for (const coding of exon.coding) describe(track, coding, other.coding, "CDS");
+        }
+        const ownUtr = utrFeatures(track);
+        const otherUtr = utrFeatures(other);
+        for (const [key, name] of [["utr5", "5′ UTR"], ["utr3", "3′ UTR"]]) {
+          const others = mergeIntervals(otherUtr[key]);
+          for (const feature of ownUtr[key]) describe(track, feature, others, name);
+        }
+      }
+    }
+    const section = element("section", undefined, "difference-annotations");
+    section.append(element("p", "Annotated structural differences", "axis-heading"));
+    section.append(element("p", "5′ and 3′ positions follow each transcript’s strand; coordinates and base counts are genomic.", "hint"));
+    if (labels.length) {
+      const list = element("ul", undefined, "interval-list");
+      for (const label of labels.slice(0, 100)) list.append(element("li", label));
+      if (labels.length > 100) list.append(element("li", `${labels.length - 100} additional differences omitted.`));
+      section.append(list);
+    } else section.append(element("p", "No differences in the comparable exon annotations.", "hint"));
+    if (!codingComparable) {
+      section.append(element("p", "CDS and UTR differences are unavailable because coding projections are incomplete or unclassified.", "notice"));
+    }
+    return section;
+  }
+
+  function axisGroup(trackViews, label, codingComparable = false) {
     const group = element("section", undefined, "axis-group");
     group.append(element("p", label, "axis-heading"));
     const exons = trackViews.flatMap((track) => track.exons);
@@ -380,9 +471,9 @@
       start: Math.min(...exons.map((exon) => exon.start)),
       end: Math.max(...exons.map((exon) => exon.end)),
     };
-    const axis = schematicAxis(exons);
+    const axis = schematicAxis(exons, trackViews);
     let view = { start: 0, end: axis.length };
-    group.append(element("p", "Gaps between the shown exons are shortened; the axis is not to scale.", "notice"));
+    group.append(element("p", "Exon blocks have equal schematic widths; feature segments within each block are evenly sized, and gaps are shortened. The axis is not to scale.", "notice"));
     const controls = element("div", undefined, "axis-controls");
     controls.setAttribute("role", "group");
     controls.setAttribute("aria-label", `${label} navigation`);
@@ -402,6 +493,11 @@
     }
     group.append(controls, range);
     for (const track of trackViews) group.append(track.card);
+    if (trackViews.length === 2 && trackViews.every((track) => !track.limited && track.exons.length) &&
+        ["+", "-"].includes(trackViews[0].strand) && trackViews[0].strand === trackViews[1].strand) {
+      group.append(differenceAnnotations(trackViews, codingComparable && trackViews.every((track) =>
+        track.coding.length && track.exons.every((exon) => exon.known))));
+    }
 
     function update() {
       const span = view.end - view.start;
@@ -475,7 +571,8 @@
     }
     const leftTrack = makeTrack(left, "left", common, leftOnly, comparable);
     const rightTrack = makeTrack(right, "right", common, rightOnly, comparable);
-    if (sameContig) tracks.append(axisGroup([leftTrack, rightTrack], "Shared genomic axis"));
+    if (sameContig) tracks.append(axisGroup([leftTrack, rightTrack], "Shared genomic axis",
+                                          comparable && structure.complete === true && !limits.limited));
     else {
       tracks.append(axisGroup([leftTrack], "Transcript A independent genomic axis"));
       tracks.append(axisGroup([rightTrack], "Transcript B independent genomic axis"));

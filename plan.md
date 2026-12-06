@@ -56,8 +56,11 @@ validation are recorded below. The superseded `hgvs/` prototype was removed.
    are a subset of transcripts. The [MANE v1.5 summary](https://ftp.ncbi.nlm.nih.gov/refseq/MANE/MANE_human/release_1.5/MANE.GRCh38.v1.5.summary.txt.gz)
    confirms `ENST00000646891.2`/`NM_004333.6` as the BRAF MANE Select pair.
    Do not assume that relationship for the user's `NM_001354609.2` pair.
-6. **Use complementary views.** A local SVG schematic shortens introns while
-   preserving aligned exon coordinates. A locally bundled
+6. **Use complementary views.** A local SVG schematic equalizes exon blocks,
+   expands their features and shortens introns while preserving shared genomic
+   alignment. Label differences by exon, CDS and UTR location, using each
+   transcript's strand for 5′ and 3′; do not imply a proportional scale.
+   A locally bundled
    [IGV.js](https://igv.org/doc/igvjs/Browser-Creation/) view provides an
    uncompressed genomic scale using a locally configured indexed FASTA;
    hosted genome and search defaults are disabled.

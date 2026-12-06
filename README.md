@@ -114,8 +114,10 @@ same applies to GRCh37 with its own matching FASTA. Building the index and
 hashing the FASTA are explicit, potentially long-running local operations.
 The local IGV.js browser requires the indexed reference for the selected build.
 It shows the two exon tracks on the true genomic scale; CDS colors are shown in
-the schematic. The schematic shortens stretches with no exon in either record,
-so aligned exon coordinates line up but horizontal distances are not to scale.
+the schematic. The schematic gives exon blocks equal widths, expands small
+features within them and shortens intervening gaps. Shared positions line up,
+but widths do not indicate genomic length. Differences are labeled relative
+to the transcript's 5′ and 3′ ends; exact coordinates remain available.
 The bundled IGV.js 3.8.10 is MIT-licensed; its license is in
 `tx_diff_vis/static/vendor/IGV-LICENSE`. It uses local reference endpoints and
 does not load hosted genomes or search services by default.
