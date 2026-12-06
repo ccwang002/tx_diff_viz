@@ -83,6 +83,7 @@ function comparison(overrides = {}) {
       common: [{ start: 105, end: 109 }, { start: 200, end: 205 }],
       left_only: [{ start: 102, end: 105 }], right_only: [{ start: 109, end: 115 }],
     },
+    summary: { utr5: { match: false }, utr3: { match: false } },
     sequence: { status: "unknown", reason: "No exact sequences loaded." },
     ...overrides,
   };
@@ -111,9 +112,10 @@ test("fetches encoded exact versions and renders two aligned tracks with CDS and
   assert.equal(byClass(app.tracks, "cds-right").length, 1);
   assert.equal(byClass(app.tracks, "exon-edge").length, 0);
   const trackTexts = tag(tag(app.tracks, "svg")[0], "text").map((node) => node.textContent);
-  assert.equal(trackTexts[0], "101");
-  assert.equal(trackTexts.at(-1), "220");
-  const exon = byClass(app.tracks, "exon-utr")[0];
+  assert.deepEqual(trackTexts, ["5′ → 3′ (+ strand)"]);
+  assert.deepEqual(tag(tag(app.tracks, "svg")[1], "text").map((node) => node.textContent),
+                   ["3′ ← 5′ (− strand)"]);
+  const exon = byClass(app.tracks, "exon-shape")[0];
   assert.ok(Number(exon.attributes.width) > 180);
   assert.match(app.tracks.textContent, /shortened.*not to scale/);
 });
@@ -222,21 +224,21 @@ test("independent axes, bounded navigation, and reset", async () => {
   const [first, second] = byClass(app.tracks, "axis-group");
   const firstRange = byClass(first, "axis-range")[0];
   const secondRange = byClass(second, "axis-range")[0];
-  assert.match(firstRange.textContent, /101–210/);
-  assert.match(secondRange.textContent, /106–220/);
+  assert.equal(firstRange.textContent, "Schematic view: 0–100% (1× zoom).");
+  assert.equal(secondRange.textContent, "Schematic view: 0–100% (1× zoom).");
   const originalRange = firstRange.textContent;
   action(first, "zoom-in").listeners.click();
   assert.notEqual(firstRange.textContent, originalRange);
-  assert.match(firstRange.textContent, / of 101–210/);
+  assert.equal(firstRange.textContent, "Schematic view: 25–75% (2× zoom).");
   const zoomedRange = firstRange.textContent;
   action(first, "pan-left").listeners.click();
   assert.notEqual(firstRange.textContent, zoomedRange);
-  assert.match(secondRange.textContent, /Viewing 106–220/);
+  assert.equal(secondRange.textContent, "Schematic view: 0–100% (1× zoom).");
   for (let i = 0; i < 50; i++) action(first, "pan-left").listeners.click();
-  assert.match(firstRange.textContent, /Viewing 101–/);
+  assert.match(firstRange.textContent, /Schematic view: 0–/);
   assert.equal(action(first, "pan-left").disabled, true);
   action(first, "reset").listeners.click();
-  assert.match(firstRange.textContent, /Viewing 101–210/);
+  assert.equal(firstRange.textContent, "Schematic view: 0–100% (1× zoom).");
 });
 
 test("long introns are shortened on one axis without collapsing alternative exons", async () => {
@@ -256,8 +258,8 @@ test("long introns are shortened on one axis without collapsing alternative exon
   const app = fixture(async () => response(data));
   await app.submit();
   const [left, right] = tag(app.tracks, "svg");
-  const [leftFirst, leftShared] = byClass(left, "exon-utr");
-  const [rightFirst, rightAlternative, rightShared] = byClass(right, "exon-utr");
+  const [leftFirst, leftShared] = byClass(left, "exon-shape");
+  const [rightFirst, rightAlternative, rightShared] = byClass(right, "exon-shape");
   assert.ok(Number(leftFirst.attributes.width) > 100);
   assert.equal(leftShared.attributes.x, rightShared.attributes.x);
   assert.equal(leftShared.attributes.width, rightShared.attributes.width);
@@ -270,9 +272,9 @@ test("long introns are shortened on one axis without collapsing alternative exon
   assert.equal(byClass(left, "cds-common")[0].attributes.x, byClass(right, "cds-common")[0].attributes.x);
   assert.equal(byClass(left, "cds-common")[0].attributes.width, byClass(right, "cds-common")[0].attributes.width);
   action(app.tracks, "zoom-in").listeners.click();
-  assert.match(byClass(app.tracks, "axis-range")[0].textContent, /Viewing .* of 101–1,000,100/);
+  assert.equal(byClass(app.tracks, "axis-range")[0].textContent, "Schematic view: 25–75% (2× zoom).");
   action(app.tracks, "reset").listeners.click();
-  assert.equal(byClass(left, "exon-utr")[1].attributes.x, byClass(right, "exon-utr")[2].attributes.x);
+  assert.equal(byClass(left, "exon-shape")[1].attributes.x, byClass(right, "exon-shape")[2].attributes.x);
 });
 
 test("unequal genomic exon and UTR lengths use equal schematic widths", async () => {
@@ -290,8 +292,8 @@ test("unequal genomic exon and UTR lengths use equal schematic widths", async ()
   const app = fixture(async () => response(data));
   await app.submit();
   const [a, b] = tag(app.tracks, "svg");
-  const exonsA = byClass(a, "exon-utr");
-  const exonsB = byClass(b, "exon-utr");
+  const exonsA = byClass(a, "exon-shape");
+  const exonsB = byClass(b, "exon-shape");
   const cds = byClass(a, "cds-base");
   assert.ok(Math.abs(Number(exonsA[0].attributes.width) - Number(exonsA[1].attributes.width)) < 1e-9);
   assert.ok(Math.abs(Number(cds[0].attributes.width) - Number(cds[1].attributes.width)) < 1e-9);
@@ -380,6 +382,107 @@ test("compares UTR to CDS and suppresses coding claims for incomplete projection
   assert.doesNotMatch(app.tracks.textContent, /A: 5′ end of CDS segment|B: 3′ end of 5′ UTR segment/);
 });
 
+test("highlights a 5′ UTR difference against CDS with accessible breakpoint tooltips", async () => {
+  const data = comparison();
+  data.records.left.strand = data.records.right.strand = "+";
+  data.records.left.contig = data.records.right.contig = "NC_000001.11";
+  data.records.left.exons = [{ start: 100, end: 200, coding: [{ start: 120, end: 180 }],
+    utr5: [{ start: 100, end: 120 }], utr3: [{ start: 180, end: 200 }], utr_unknown: false }];
+  data.records.right.exons = [{ start: 100, end: 200, coding: [{ start: 130, end: 180 }],
+    utr5: [{ start: 100, end: 130 }], utr3: [{ start: 180, end: 200 }], utr_unknown: false }];
+  data.structure = { comparable: true, complete: true, reason: "same reference",
+    common: [{ start: 130, end: 180 }], left_only: [{ start: 120, end: 130 }], right_only: [] };
+  const app = fixture(async () => response(data));
+  await app.submit();
+  const [a, b] = tag(app.tracks, "svg");
+  assert.equal(a.attributes.role, "group");
+  assert.match(a.attributes["aria-label"], /Exon, CDS and UTR intervals/);
+  const codingDifference = byClass(a, "cds-left")[0];
+  const utrDifference = byClass(b, "utr-right")[0];
+  assert.equal(byClass(a, "utr-left").length, 0);
+  assert.equal(byClass(b, "utr-right").length, 1);
+  assert.equal(utrDifference.attributes.x, codingDifference.attributes.x);
+  assert.equal(utrDifference.attributes.width, codingDifference.attributes.width);
+  assert.match(utrDifference.attributes["aria-label"], /B-only annotated 5′ UTR: NC_000001\.11:121–130/);
+  assert.match(utrDifference.attributes["aria-label"], /Exon 1: NC_000001\.11:101–200/);
+  assert.match(utrDifference.attributes["aria-label"], /CDS: NC_000001\.11:131–180/);
+  assert.match(utrDifference.attributes["aria-label"], /5′ UTR: NC_000001\.11:101–130/);
+  assert.match(utrDifference.attributes["aria-label"], /3′ UTR: NC_000001\.11:181–200/);
+  assert.equal(utrDifference.attributes.tabindex, "0");
+  assert.equal(utrDifference.attributes.role, "img");
+  assert.equal(tag(utrDifference, "title")[0].textContent, utrDifference.attributes["aria-label"]);
+  for (const rect of tag(app.tracks, "rect")) {
+    assert.equal(rect.attributes.tabindex, "0");
+    assert.equal(tag(rect, "title")[0].textContent, rect.attributes["aria-label"]);
+  }
+  assert.deepEqual(tag(a, "text").map((node) => node.textContent), ["5′ → 3′ (+ strand)"]);
+});
+
+test("shows IDH1-style 5′ and 3′ annotated UTR differences on the minus strand", async () => {
+  const data = comparison();
+  for (const record of [data.records.left, data.records.right]) {
+    record.strand = "-";
+    record.contig = "NC_000002.12";
+  }
+  const exon = (start, end, coding, utr5, utr3) => ({ start, end, coding, utr5, utr3, utr_unknown: false });
+  const cds = [{ start: 208_240_000, end: 208_240_100 }];
+  data.records.left.exons = [
+    exon(208_254_938, 208_255_071, [], [{ start: 208_254_938, end: 208_255_071 }], []),
+    exon(208_240_000, 208_240_100, cds, [], []),
+    exon(208_236_228, 208_237_078, [], [], [{ start: 208_236_228, end: 208_237_078 }]),
+  ];
+  data.records.right.exons = [
+    exon(208_254_938, 208_255_133, [], [{ start: 208_254_938, end: 208_255_133 }], []),
+    exon(208_240_000, 208_240_100, cds, [], []),
+    exon(208_236_226, 208_237_078, [], [], [{ start: 208_236_226, end: 208_237_078 }]),
+  ];
+  data.structure = { comparable: true, complete: true, reason: "same reference", common: cds, left_only: [], right_only: [] };
+  data.summary = { utr5: { match: false }, utr3: { match: false, end_verified: false } };
+  const app = fixture(async () => response(data));
+  await app.submit();
+  const [a, b] = tag(app.tracks, "svg");
+  assert.equal(byClass(a, "utr-left").length, 0);
+  const highlights = byClass(b, "utr-right");
+  assert.equal(highlights.length, 2);
+  assert.ok(highlights.some((part) => /5′ UTR: NC_000002\.12:208,255,072–208,255,133/.test(part.attributes["aria-label"])));
+  assert.ok(highlights.some((part) => /3′ UTR: NC_000002\.12:208,236,227–208,236,228/.test(part.attributes["aria-label"])));
+  assert.deepEqual(tag(b, "text").map((node) => node.textContent), ["3′ ← 5′ (− strand)"]);
+  assert.equal(byClass(app.tracks, "axis-range")[0].textContent, "Schematic view: 0–100% (1× zoom).");
+
+  data.summary.utr3.match = null; // A known unaligned or incomplete 3′ end.
+  await app.submit();
+  const remaining = byClass(tag(app.tracks, "svg")[1], "utr-right");
+  assert.equal(remaining.length, 1);
+  assert.match(remaining[0].attributes["aria-label"], /5′ UTR/);
+  assert.doesNotMatch(app.tracks.textContent, /B: 3′ end of 3′ UTR segment/);
+});
+
+test("suppresses UTR difference coloring for missing or incomplete projections", async () => {
+  const data = comparison();
+  data.records.left.strand = data.records.right.strand = "+";
+  data.records.left.exons = [{ start: 100, end: 200, coding: [{ start: 120, end: 180 }],
+    utr5: [{ start: 100, end: 120 }], utr3: [{ start: 180, end: 200 }], utr_unknown: false }];
+  data.records.right.exons = [{ start: 100, end: 200, coding: [{ start: 130, end: 180 }],
+    utr5: [{ start: 100, end: 130 }], utr3: [{ start: 180, end: 200 }], utr_unknown: false }];
+  data.structure = { comparable: true, complete: true, reason: "same reference",
+    common: [{ start: 130, end: 180 }], left_only: [{ start: 120, end: 130 }], right_only: [] };
+  const app = fixture(async () => response(data));
+  await app.submit();
+  assert.equal(byClass(app.tracks, "utr-right").length, 1);
+
+  data.summary = {}; // A missing summary cannot establish UTR comparability.
+  await app.submit();
+  assert.equal(byClass(app.tracks, "utr-left").length + byClass(app.tracks, "utr-right").length, 0);
+  data.summary = { utr5: { match: false }, utr3: { match: false } };
+  data.records.right.exons[0].utr_unknown = true;
+  await app.submit();
+  assert.equal(byClass(app.tracks, "utr-left").length + byClass(app.tracks, "utr-right").length, 0);
+  data.records.right.exons[0].utr_unknown = false;
+  data.structure.complete = false;
+  await app.submit();
+  assert.equal(byClass(app.tracks, "utr-left").length + byClass(app.tracks, "utr-right").length, 0);
+});
+
 test("exon details show projected 5′ and 3′ UTR intervals on both strands", async () => {
   const data = comparison();
   data.records.left.strand = "+";
@@ -427,6 +530,9 @@ test("exon details preserve known UTR pieces and report unprojectable pieces as 
   const app = fixture(async () => response(data));
   await app.submit();
   const left = byClass(app.tracks, "track")[0];
+  assert.equal(byClass(left, "exon-unknown").length, 5);
+  assert.equal(byClass(left, "utr-base").length, 1);
+  assert.equal(byClass(left, "cds-base").length, 1);
   assert.match(left.textContent, /Exon 1: 101–110; coding classification unknown; 5′ UTR 101–102; 3′ UTR unknown; additional UTR coordinates unknown/);
   assert.match(left.textContent, /Exon 2: 201–210; no CDS; 5′ UTR unknown; 3′ UTR unknown/);
   assert.match(left.textContent, /Exon 3: 301–310; no CDS; 5′ UTR unknown; 3′ UTR unknown/);
@@ -445,8 +551,8 @@ test("opposite strands on the same contig retain an aligned axis without compari
   assert.equal(byClass(app.tracks, "cds-left").length, 0);
   assert.equal(byClass(app.tracks, "cds-right").length, 0);
   const [left, right] = tag(app.tracks, "svg");
-  assert.equal(byClass(left, "exon-utr")[1].attributes.x,
-               byClass(right, "exon-utr")[1].attributes.x);
+  assert.equal(byClass(left, "exon-shape")[1].attributes.x,
+               byClass(right, "exon-shape")[1].attributes.x);
 });
 
 test("renders unknown coding and incomplete structure honestly", async () => {
@@ -457,7 +563,7 @@ test("renders unknown coding and incomplete structure honestly", async () => {
   await app.submit();
   assert.match(app.summary.textContent, /incomplete/i);
   assert.match(app.tracks.textContent, /coding.*unknown/i);
-  assert.equal(byClass(app.tracks, "exon-unknown").length, 1);
+  assert.equal(byClass(app.tracks, "exon-unknown").length, 4);
 });
 
 test("does not claim side-only CDS when structure is incomplete", async () => {
@@ -566,7 +672,7 @@ test("bounds large and malformed input and explains incomplete display", async (
   assert.match(app.summary.textContent, /Display incomplete/);
   assert.match(app.tracks.textContent, /Display incomplete/);
   assert.match(app.tracks.textContent, /5 additional warnings omitted/);
-  assert.equal(byClass(app.tracks, "exon-utr").length, 401);
+  assert.equal(byClass(app.tracks, "exon-shape").length, 401);
 });
 
 test("requires both identifiers and a supported assembly before fetching", async () => {

@@ -120,8 +120,9 @@ classification. Unprojectable regions are identified as unknown. The exon
 details also list projected 5′ and 3′ UTR coordinates. The schematic gives
 exon blocks equal widths, expands small features within them and shortens
 intervening gaps. Shared positions line up,
-but widths do not indicate genomic length. Differences are labeled relative
-to the transcript's 5′ and 3′ ends; exact coordinates remain available.
+but widths do not indicate genomic length. Differences in CDS and UTRs are
+highlighted; hover over a feature for its genomic breakpoints. Direction and
+difference labels follow the transcript's strand.
 The bundled IGV.js 3.8.10 is MIT-licensed; its license is in
 `tx_diff_vis/static/vendor/IGV-LICENSE`. It uses local reference endpoints and
 does not load hosted genomes or search services by default.
@@ -185,8 +186,9 @@ and compare the BRAF isoforms, BRAF MANE pair, or IDH1 Ensembl version history
 (`ENST00000345146.7`/`.6`) on GRCh38. The annotations must be available
 locally, and sequence catalogs enable exact sequence results. Endpoints include
 `/api/v1/transcripts/{accession}`, `/api/v1/compare`, and
-`/api/v1/reference`. Coordinates in JSON are zero-based, half-open; the UI
-ruler is one-based, inclusive. Transcript lookup returns placement keys;
+`/api/v1/reference`. Coordinates in JSON are zero-based, half-open; schematic
+tooltips and IGV use one-based, inclusive coordinates. Transcript lookup returns
+placement keys;
 optional `left_record_key` and `right_record_key` query parameters select an
 alternative alignment. The default is the unique primary alignment.
 

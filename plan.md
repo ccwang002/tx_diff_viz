@@ -207,7 +207,7 @@ print(result["sequence"]["status"])
    provenance. Confirm the same gene only when the mapping is unambiguous;
    distinguish different genes from unresolved identity. Matching gene symbols
    alone is insufficient. Reject a comparison in both cases with a useful
-   explanation.
+explanation.
 3. Compare genomic features only when both records have compatible assembly,
    versioned contig and strand. Verify any contig aliases against the configured
    assembly report. If a placement or reference is incompatible or ambiguous,
@@ -262,7 +262,8 @@ existing routes where reasonable:
 Use structured errors for invalid IDs, unknown exact versions, ambiguous
 records, different/unresolved genes and missing reference data. Do not return a
 successful-looking empty comparison. Internally use 0-based half-open ranges;
-label the browser ruler as 1-based inclusive and convert only at its boundary.
+show 1-based inclusive coordinates in schematic tooltips and the IGV ruler,
+converting only at their boundaries.
 
 The page has two accession fields, a build selector, selectable example pairs,
 a compare button, a

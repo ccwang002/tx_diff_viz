@@ -269,8 +269,8 @@
     }
     const svg = svgElement("svg", {
       viewBox: "0 0 1000 135",
-      role: "img",
-      "aria-label": `Genomic track ${sideLabel} for ${text(record.accession)}. Exon and CDS intervals are listed below.`,
+      role: "group",
+      "aria-label": `Transcript ${sideLabel} schematic for ${text(record.accession)}. Exon, CDS and UTR intervals are listed below.`,
     });
     card.append(svg);
     const coding = mergeIntervals(exons.flatMap((exon) => exon.coding));
@@ -302,8 +302,8 @@
       ];
       card.append(makeDetails("CDS comparison intervals", lines));
     }
-    return { card, svg, exons, coding, overlays: overlays.slice(0, MAX_OVERLAYS),
-             sideLabel, strand: record.strand, limited: data.limited };
+    return { card, svg, exons, coding, overlays: overlays.slice(0, MAX_OVERLAYS), utrOverlays: [],
+             sideLabel, strand: record.strand, contig: record.contig, limited: data.limited };
   }
 
   // Normalize each connected union-of-exons block to equal width. Within each
@@ -316,6 +316,8 @@
       ...track.exons.flatMap((exon) => [exon.start, exon.end]),
       ...track.coding.flatMap((span) => [span.start, span.end]),
       ...track.overlays.flatMap((span) => [span.start, span.end]),
+      ...track.exons.flatMap((exon) => [...exon.utr5, ...exon.utr3].flatMap((span) => [span.start, span.end])),
+      ...track.utrOverlays.flatMap((span) => [span.start, span.end]),
     ]).sort((a, b) => a - b);
     const segments = [];
     let length = 0;
@@ -346,19 +348,24 @@
       return part.displayStart + (position - part.start) / (part.end - part.start) *
         (part.displayEnd - part.displayStart);
     }
-    function genomic(position) {
-      const part = locate(position, "displayStart");
-      return part.start + (position - part.displayStart) / (part.displayEnd - part.displayStart) *
-        (part.end - part.start);
-    }
-    return { segments, length, display, genomic };
+    return { segments, length, display };
   }
 
-  function drawTrack(track, view, axis, bounds, genomicView) {
+  function exonTooltip(track, exon) {
+    const location = (spans, unknown) => spans.length
+      ? spans.map((span) => `${text(track.contig)}:${coordinates(span)}`).join(", ") + (unknown ? "; other coordinates unknown" : "")
+      : unknown ? "unknown" : "none";
+    return `Transcript ${track.sideLabel}, strand ${strandLabel(track.strand)}; Exon ${exon.number}: ` +
+      `${text(track.contig)}:${coordinates(exon)} (1-based inclusive). ` +
+      `CDS: ${location(exon.coding, !exon.known)}; 5′ UTR: ${location(exon.utr5, exon.utrUnknown)}; ` +
+      `3′ UTR: ${location(exon.utr3, exon.utrUnknown)}.`;
+  }
+
+  function drawTrack(track, view, axis) {
     const svg = track.svg;
     svg.replaceChildren();
-    svg.append(svgElement("title", {}, `Track ${track.sideLabel}, genomic coordinates ${coordinates(genomicView)}`));
-    svg.append(svgElement("desc", {}, "Exons are shown as rectangles with coding regions overlaid. Exon blocks have equal widths; feature segments within each block are evenly sized, and gaps are shortened. The axis is not to scale."));
+    svg.append(svgElement("title", {}, `Transcript ${track.sideLabel} schematic`));
+    svg.append(svgElement("desc", {}, "Exons are shown as rectangles with CDS and annotated UTR regions overlaid. Hover or focus a feature for genomic breakpoints. The axis is not to scale."));
     const left = 80;
     const width = 840;
     const x = (position) => left + (position - view.start) / (view.end - view.start) * width;
@@ -367,14 +374,16 @@
       if (className) attrs.class = className;
       svg.append(svgElement("line", attrs));
     };
-    const rectangle = (span, y, height, className, label) => {
+    const rectangle = (span, y, height, className, label, exon) => {
       const start = Math.max(axis.display(span.start), view.start);
       const end = Math.min(axis.display(span.end), view.end);
       if (start >= end) return;
+      const description = `${label}: ${text(track.contig)}:${coordinates(span)} (1-based inclusive). ${exonTooltip(track, exon)}`;
       const rect = svgElement("rect", {
         x: x(start), y, width: x(end) - x(start), height, class: className,
+        tabindex: 0, role: "img", "aria-label": description,
       });
-      rect.append(svgElement("title", {}, `${label}: ${coordinates(span)}`));
+      rect.append(svgElement("title", {}, description));
       svg.append(rect);
     };
     line(left, 54, left + width, 54);
@@ -387,26 +396,25 @@
       line(position + 1, 58, position + 5, 50, "intron-break");
     }
     for (const exon of track.exons) {
-      rectangle(exon, 44, 20, exon.known ? "exon-utr" : "exon-unknown", `Exon ${exon.number}`);
+      const background = exon.known && !exon.utrUnknown ? "exon-utr" : "exon-unknown";
+      rectangle(exon, 44, 20, `exon-shape ${background}`, `Exon ${exon.number}`, exon);
+      for (const [name, spans] of [["5′ UTR", exon.utr5], ["3′ UTR", exon.utr3]]) {
+        for (const span of spans) rectangle(span, 44, 20, "utr-base", name, exon);
+      }
+      for (const span of exon.coding) rectangle(span, 39, 30, "cds-base", "CDS", exon);
     }
-    for (const span of track.coding) rectangle(span, 39, 30, "cds-base", "CDS");
     for (const span of track.overlays) {
       const label = span.kind === "common" ? "Common CDS" : `${track.sideLabel}-only CDS`;
-      rectangle(span, 39, 30, `cds-${span.kind}`, label);
+      for (const exon of track.exons) {
+        for (const part of intersection([span], exon.coding)) rectangle(part, 39, 30, `cds-${span.kind}`, label, exon);
+      }
     }
-    line(left, 92, left + width, 92);
-    const ticks = new Set();
-    for (let i = 0; i <= 4; i++) {
-      const displayPosition = view.start + (view.end - view.start) * i / 4;
-      const base = Math.min(bounds.end - 1, Math.max(bounds.start, Math.floor(axis.genomic(displayPosition))));
-      if (ticks.has(base)) continue;
-      ticks.add(base);
-      const position = x(displayPosition);
-      line(position, 92, position, 99);
-      const anchor = position < left + 40 ? "start" : position > left + width - 40 ? "end" : "middle";
-      svg.append(svgElement("text", { x: position, y: 121, "text-anchor": anchor },
-        (base + 1).toLocaleString("en-US")));
+    for (const span of track.utrOverlays) {
+      rectangle(span, 44, 20, `utr-${track.sideLabel === "A" ? "left" : "right"}`,
+                `${track.sideLabel}-only annotated ${span.type === "utr5" ? "5′" : "3′"} UTR`, span.exon);
     }
+    const direction = track.strand === "+" ? "5′ → 3′ (+ strand)" : track.strand === "-" ? "3′ ← 5′ (− strand)" : "Strand unknown";
+    svg.append(svgElement("text", { x: left, y: 110, class: "strand-label" }, direction));
   }
 
   function utrFeatures(track) {
@@ -414,7 +422,7 @@
              utr3: track.exons.flatMap((exon) => exon.utr3) };
   }
 
-  function differenceAnnotations(tracks, codingComparable) {
+  function differenceAnnotations(tracks, codingComparable, utrAvailability) {
     const labels = [];
     const utrComparable = codingComparable && tracks.every((track) =>
       track.exons.every((exon) => !exon.utrUnknown));
@@ -453,6 +461,7 @@
           const ownUtr = utrFeatures(track);
           const otherUtr = utrFeatures(other);
           for (const [key, name] of [["utr5", "5′ UTR"], ["utr3", "3′ UTR"]]) {
+            if (!utrAvailability[key]) continue;
             const others = mergeIntervals(otherUtr[key]);
             for (const feature of ownUtr[key]) describe(track, feature, others, name);
           }
@@ -470,13 +479,13 @@
     } else section.append(element("p", "No differences in the comparable exon annotations.", "hint"));
     if (!codingComparable) {
       section.append(element("p", "CDS and UTR differences are unavailable because coding projections are incomplete or unclassified.", "notice"));
-    } else if (!utrComparable) {
+    } else if (!utrComparable || !utrAvailability.utr5 || !utrAvailability.utr3) {
       section.append(element("p", "UTR differences are unavailable because one or more UTR projections are incomplete or unclassified.", "notice"));
     }
     return section;
   }
 
-  function axisGroup(trackViews, label, codingComparable = false) {
+  function axisGroup(trackViews, label, codingComparable = false, utrAvailability = {}) {
     const group = element("section", undefined, "axis-group");
     group.append(element("p", label, "axis-heading"));
     const exons = trackViews.flatMap((track) => track.exons);
@@ -488,10 +497,30 @@
       }
       return group;
     }
-    const bounds = {
-      start: Math.min(...exons.map((exon) => exon.start)),
-      end: Math.max(...exons.map((exon) => exon.end)),
-    };
+    const paired = trackViews.length === 2 && trackViews.every((track) => !track.limited && track.exons.length) &&
+      ["+", "-"].includes(trackViews[0].strand) && trackViews[0].strand === trackViews[1].strand;
+    const usableCoding = paired && codingComparable && trackViews.every((track) =>
+      track.coding.length && track.exons.every((exon) => exon.known));
+    const usableUtr = usableCoding && trackViews.every((track) =>
+      track.exons.every((exon) => !exon.utrUnknown));
+    if (usableUtr) {
+      for (const [index, track] of trackViews.entries()) {
+        const other = trackViews[1 - index];
+        for (const key of ["utr5", "utr3"]) {
+          if (!utrAvailability[key]) continue;
+          const others = mergeIntervals(other.exons.flatMap((exon) => exon[key]));
+          for (const exon of track.exons) for (const utr of exon[key]) {
+            for (const difference of subtractIntervals(utr, others)) {
+              track.utrOverlays.push({ ...difference, type: key, exon });
+            }
+          }
+        }
+        if (track.utrOverlays.length > MAX_OVERLAYS) {
+          track.card.append(element("p", "Display incomplete: some UTR difference spans exceed the display limit and are not drawn.", "notice"));
+          track.utrOverlays = track.utrOverlays.slice(0, MAX_OVERLAYS);
+        }
+      }
+    }
     const axis = schematicAxis(exons, trackViews);
     let view = { start: 0, end: axis.length };
     group.append(element("p", "Exon blocks have equal schematic widths; feature segments within each block are evenly sized, and gaps are shortened. The axis is not to scale.", "notice"));
@@ -514,10 +543,8 @@
     }
     group.append(controls, range);
     for (const track of trackViews) group.append(track.card);
-    if (trackViews.length === 2 && trackViews.every((track) => !track.limited && track.exons.length) &&
-        ["+", "-"].includes(trackViews[0].strand) && trackViews[0].strand === trackViews[1].strand) {
-      group.append(differenceAnnotations(trackViews, codingComparable && trackViews.every((track) =>
-        track.coding.length && track.exons.every((exon) => exon.known))));
+    if (paired) {
+      group.append(differenceAnnotations(trackViews, usableCoding, utrAvailability));
     }
 
     function update() {
@@ -528,12 +555,11 @@
       buttons["pan-left"].disabled = view.start <= 0;
       buttons["pan-right"].disabled = view.end >= full;
       buttons.reset.disabled = span === full;
-      const genomicView = {
-        start: Math.max(bounds.start, Math.floor(axis.genomic(view.start))),
-        end: Math.min(bounds.end, Math.ceil(axis.genomic(view.end))),
-      };
-      range.textContent = `Viewing ${coordinates(genomicView)} of ${coordinates(bounds)} (1-based inclusive).`;
-      for (const track of trackViews) drawTrack(track, view, axis, bounds, genomicView);
+      const start = Math.round(100 * view.start / full);
+      const end = Math.round(100 * view.end / full);
+      const zoom = Number((full / span).toFixed(1));
+      range.textContent = `Schematic view: ${start}–${end}% (${zoom}× zoom).`;
+      for (const track of trackViews) drawTrack(track, view, axis);
     }
 
     function changeView(action) {
@@ -592,8 +618,12 @@
     }
     const leftTrack = makeTrack(left, "left", common, leftOnly, comparable);
     const rightTrack = makeTrack(right, "right", common, rightOnly, comparable);
+    const overview = data.summary && typeof data.summary === "object" ? data.summary : {};
+    const utrAvailability = Object.fromEntries(["utr5", "utr3"].map((key) => [key,
+      overview[key] && typeof overview[key].match === "boolean"]));
     if (sameContig) tracks.append(axisGroup([leftTrack, rightTrack], "Shared genomic axis",
-                                          comparable && structure.complete === true && !limits.limited));
+                                          comparable && structure.complete === true && !limits.limited,
+                                          utrAvailability));
     else {
       tracks.append(axisGroup([leftTrack], "Transcript A independent genomic axis"));
       tracks.append(axisGroup([rightTrack], "Transcript B independent genomic axis"));

@@ -34,11 +34,13 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 .legend { display: flex; flex-wrap: wrap; gap: .45rem 1rem; margin: 1rem 0 .6rem; font-size: .85rem; }
 .legend span { display: inline-flex; gap: .35rem; align-items: center; }
 .swatch { display: inline-block; width: 1rem; height: .75rem; border: 1px solid #394b5a; }
-.swatch.utr, .exon-utr { fill: #d7e1e9; background: #d7e1e9; }
+.swatch.utr, .exon-utr, .utr-base { fill: #d7e1e9; background: #d7e1e9; }
 .swatch.coding, .cds-base { fill: #596a7d; background: #596a7d; }
 .swatch.common, .cds-common { fill: #1d7272; background: #1d7272; }
 .swatch.left-only, .cds-left { fill: #a23c32; background: #a23c32; }
 .swatch.right-only, .cds-right { fill: #6740a2; background: #6740a2; }
+.swatch.left-only-utr, .utr-left { fill: #de7464; background: #de7464; }
+.swatch.right-only-utr, .utr-right { fill: #a988dc; background: #a988dc; }
 .swatch.unclassified, .exon-unknown { fill: white; background: white; }
 .hint, .metadata { color: #46596b; font-size: .9rem; }
 .axis-group { border-top: 1px solid #d5e0e9; margin-top: 1.2rem; padding-top: 1rem; }
@@ -53,6 +55,7 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 .track svg line { stroke: #34495c; stroke-width: 1.2; vector-effect: non-scaling-stroke; }
 .track svg rect { stroke: none; }
 .track svg .exon-unknown { stroke: #596a7d; stroke-width: 1; vector-effect: non-scaling-stroke; }
+.track svg rect:focus-visible { stroke: #172439; stroke-width: 2; vector-effect: non-scaling-stroke; }
 .igv-section { border-top: 1px solid #d5e0e9; margin-top: 1.5rem; padding-top: 1rem; }
 #igv-browser { min-width: 0; overflow-x: auto; }
 details { margin-top: .6rem; }
