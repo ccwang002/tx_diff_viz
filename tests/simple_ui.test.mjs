@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import vm from "node:vm";
 
-const source = await readFile(new URL("../tx_diff_vis/static/simple.js", import.meta.url), "utf8");
-const html = await readFile(new URL("../tx_diff_vis/static/simple.html", import.meta.url), "utf8");
+const source = await readFile(new URL("../tx_diff_viz/static/simple.js", import.meta.url), "utf8");
+const html = await readFile(new URL("../tx_diff_viz/static/simple.html", import.meta.url), "utf8");
 
 class Element {
   constructor(tag = "div") {

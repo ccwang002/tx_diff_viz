@@ -6,7 +6,7 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from tx_diff_vis.reference_fasta import (
+from tx_diff_viz.reference_fasta import (
     MAX_WINDOW_BASES,
     FastaIndexError,
     InvalidReferenceBaseError,

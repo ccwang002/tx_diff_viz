@@ -7,9 +7,9 @@ import tempfile
 import unittest
 
 from tests.test_cdot_index import document, transcript
-from tx_diff_vis.__main__ import main
-from tx_diff_vis.cdot_index import CdotSource, build_index
-from tx_diff_vis.cdot_regions import CdotRegionIndex
+from tx_diff_viz.__main__ import main
+from tx_diff_viz.cdot_index import CdotSource, build_index
+from tx_diff_viz.cdot_regions import CdotRegionIndex
 
 
 class RegionCliTests(unittest.TestCase):

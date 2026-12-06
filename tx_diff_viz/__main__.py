@@ -20,7 +20,7 @@ def _reference(value: str) -> tuple[str, str]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="tx-diff-vis")
+    parser = argparse.ArgumentParser(prog="tx-diff-viz")
     commands = parser.add_subparsers(dest="command", required=True)
     indexing = commands.add_parser("index", help="Build a local cDOT index from downloaded files.")
     indexing.add_argument("--ensembl", required=True)

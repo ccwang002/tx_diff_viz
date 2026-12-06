@@ -47,6 +47,7 @@ from pathlib import Path
 from typing import Any, Iterator, Literal, Sequence
 
 
+# Persisted record keys use this marker; retain it across the package rename.
 _FORMAT = "tx-diff-vis-cdot-index-v1"
 _APPLICATION_ID = 0x54444349
 _SCHEMA_VERSION = 1

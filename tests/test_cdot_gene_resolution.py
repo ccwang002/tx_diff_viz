@@ -6,8 +6,8 @@ import tempfile
 import unittest
 
 from tests.test_cdot_index import document, transcript
-from tx_diff_vis.cdot_index import CdotSource, build_index
-from tx_diff_vis.cdot_store import CdotStore, CdotStoreAmbiguityError
+from tx_diff_viz.cdot_index import CdotSource, build_index
+from tx_diff_viz.cdot_store import CdotStore, CdotStoreAmbiguityError
 
 
 class CdotGeneResolutionTests(unittest.TestCase):
@@ -58,11 +58,11 @@ class CdotGeneResolutionTests(unittest.TestCase):
                     with self.assertRaises(CdotStoreAmbiguityError):
                         store.gene("BRAF")
 
-    @unittest.skipUnless(os.environ.get("TX_DIFF_VIS_TEST_REAL_INDEX"), "Real cDOT index not configured.")
+    @unittest.skipUnless(os.environ.get("TX_DIFF_VIZ_TEST_REAL_INDEX"), "Real cDOT index not configured.")
     def test_real_braf_gene_resolution(self):
-        store = CdotStore(os.environ["TX_DIFF_VIS_TEST_REAL_INDEX"], source="Ensembl")
+        store = CdotStore(os.environ["TX_DIFF_VIZ_TEST_REAL_INDEX"], source="Ensembl")
         self.assertEqual(store.gene("BRAF")["hgnc"], "1097")
-        combined = CdotStore(os.environ["TX_DIFF_VIS_TEST_REAL_INDEX"])
+        combined = CdotStore(os.environ["TX_DIFF_VIZ_TEST_REAL_INDEX"])
         self.assertEqual(combined.gene("BRAF")["hgnc"], "1097")
 
 

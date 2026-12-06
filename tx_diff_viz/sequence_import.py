@@ -293,7 +293,7 @@ def _rest_json(url: str) -> Mapping[str, Any]:
     request = Request(url, headers={
         "Accept": "application/json",
         "Content-Type": "application/json",
-        "User-Agent": "tx-diff-vis-sequence-import/1.0",
+        "User-Agent": "tx-diff-viz-sequence-import/1.0",
     })
     try:
         with urlopen(request, timeout=30) as response:

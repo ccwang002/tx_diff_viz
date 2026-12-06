@@ -10,13 +10,13 @@ import unittest
 from contextlib import closing
 from pathlib import Path
 
-INDEX = os.environ.get("TX_DIFF_VIS_TEST_REAL_INDEX")
+INDEX = os.environ.get("TX_DIFF_VIZ_TEST_REAL_INDEX")
 HAS_CDOT = importlib.util.find_spec("cdot") is not None
 if HAS_CDOT:
     from cdot.hgvs.dataproviders import AlwaysFailSeqFetcher, JSONDataProvider
-    from tx_diff_vis.cdot_index import CdotSource, build_index
-    from tx_diff_vis.cdot_provider import SQLiteDataProvider
-    from tx_diff_vis.cdot_regions import build_region_index
+    from tx_diff_viz.cdot_index import CdotSource, build_index
+    from tx_diff_viz.cdot_provider import SQLiteDataProvider
+    from tx_diff_viz.cdot_regions import build_region_index
 
 
 @unittest.skipUnless(INDEX and HAS_CDOT, "Requires a real cDOT index and optional cDOT/HGVS dependencies.")

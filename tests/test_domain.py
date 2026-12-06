@@ -3,10 +3,10 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from tx_diff_vis import Annotation, ComparisonError, ComparisonService, ExactSequence
-from tx_diff_vis.domain import summarize_transcripts
-from tx_diff_vis.genes import GeneCrosswalk
-from tx_diff_vis.sequences import SequenceCatalog
+from tx_diff_viz import Annotation, ComparisonError, ComparisonService, ExactSequence
+from tx_diff_viz.domain import summarize_transcripts
+from tx_diff_viz.genes import GeneCrosswalk
+from tx_diff_viz.sequences import SequenceCatalog
 
 
 LEFT = "ENST00000000001.1"

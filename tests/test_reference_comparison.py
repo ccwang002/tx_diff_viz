@@ -5,9 +5,9 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from tx_diff_vis import Annotation
-from tx_diff_vis.reference_comparison import compare_reference_sequences
-from tx_diff_vis.reference_fasta import ReferenceFasta
+from tx_diff_viz import Annotation
+from tx_diff_viz.reference_comparison import compare_reference_sequences
+from tx_diff_viz.reference_fasta import ReferenceFasta
 
 
 LEFT = "ENST00000000001.1"
@@ -136,12 +136,12 @@ class ReferenceComparisonTests(unittest.TestCase):
         self.assertIsNotNone(result["cds"]["right_percent"])
 
     def test_bounds_and_work_are_explicitly_limited(self):
-        with patch("tx_diff_vis.reference_comparison.MAX_RECONSTRUCTED_BASES", 3):
+        with patch("tx_diff_viz.reference_comparison.MAX_RECONSTRUCTED_BASES", 3):
             result = compare_reference_sequences(self.left, self.right, self.references)
             self.assertIn("reconstruction limit", result["transcript"]["reason"])
             self.assertIn("reconstruction limit", result["cds"]["reason"])
         different = annotation(RIGHT, [[0, 4, 0, 1, 4, None], [4, 8, 1, 5, 8, None]])
-        with patch("tx_diff_vis.domain._MAX_ALIGNMENT_CELLS", 10):
+        with patch("tx_diff_viz.domain._MAX_ALIGNMENT_CELLS", 10):
             result = compare_reference_sequences(self.left, different, self.references)
             self.assertIn("cell limit", result["transcript"]["reason"])
         result = compare_reference_sequences(self.left, self.right, {}, need_transcript=False, need_cds=True)

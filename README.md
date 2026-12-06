@@ -1,4 +1,4 @@
-# Transcript CDS comparison
+# tx_diff_viz
 
 Local, human-only transcript comparison using cDOT annotations, a shared Python
 library, FastAPI and a small browser view. This is a research prototype, not a
@@ -17,8 +17,13 @@ not normalized variants.
 Use Python 3.11 or newer. With [uv](https://docs.astral.sh/uv/):
 
 ```sh
+git clone https://github.com/ccwang002/tx_diff_viz.git
+cd tx_diff_viz
 uv sync --extra test
 ```
+
+The installed `.venv/bin/tx-diff-viz` command is equivalent to
+`.venv/bin/python -m tx_diff_viz` in the examples below.
 
 No reference is downloaded when the application starts. cDOT 0.2.39 supplies
 annotations but not exact transcript sequences. Its merged files are snapshots;
@@ -34,7 +39,7 @@ all-build Ensembl and RefSeq `.json.gz` files from the
 as `data/cdot-ensembl.json.gz` and `data/cdot-refseq.json.gz`, then run:
 
 ```sh
-.venv/bin/python -m tx_diff_vis index \
+.venv/bin/python -m tx_diff_viz index \
   --ensembl data/cdot-ensembl.json.gz \
   --refseq data/cdot-refseq.json.gz \
   --out data/cdot.sqlite
@@ -70,7 +75,7 @@ extra on this Mac failed because a transitive `psycopg2` build could not find
 Genomic-region lookup requires a separate, explicitly built SQLite sidecar:
 
 ```sh
-.venv/bin/python -m tx_diff_vis index-regions \
+.venv/bin/python -m tx_diff_viz index-regions \
   --index data/cdot.sqlite --out data/cdot-regions.sqlite
 ```
 
@@ -85,8 +90,8 @@ or recover any SQLite WAL/journal before creating or using a sidecar.
 The intended Python usage is:
 
 ```python
-from tx_diff_vis.cdot_provider import SQLiteDataProvider
-from tx_diff_vis.sequences import SequenceCatalog
+from tx_diff_viz.cdot_provider import SQLiteDataProvider
+from tx_diff_viz.sequences import SequenceCatalog
 
 provider = SQLiteDataProvider(
     "data/cdot.sqlite", assembly="GRCh38",
@@ -137,7 +142,7 @@ but widths do not indicate genomic length. Differences in CDS and UTRs are
 highlighted; hover over a feature for its genomic breakpoints. Direction and
 difference labels follow the transcript's strand.
 The bundled IGV.js 3.8.10 is MIT-licensed; its license is in
-`tx_diff_vis/static/vendor/IGV-LICENSE`. It uses local reference endpoints and
+`tx_diff_viz/static/vendor/IGV-LICENSE`. It uses local reference endpoints and
 does not load hosted genomes or search services by default.
 
 ## Python and HTTP
@@ -145,7 +150,7 @@ does not load hosted genomes or search services by default.
 The Python API and FastAPI routes use the same comparison service:
 
 ```python
-from tx_diff_vis import open_service
+from tx_diff_viz import open_service
 
 service = open_service(
     "data/cdot.sqlite",
@@ -158,7 +163,7 @@ print(result["summary"])
 ```
 
 The shared `summarize_transcripts(left_annotation, right_annotation, sequences=..., references=...)`
-function is also available from `tx_diff_vis`; its `references` mapping holds
+function is also available from `tx_diff_viz`; its `references` mapping holds
 `ReferenceFasta` objects. The summary compares CDS and UTR exon intervals and
 boundaries and reports separate transcript and CDS matching percentages for
 each input. Exact results use catalog sequences for the requested accession
@@ -201,8 +206,8 @@ pinned Ensembl cDNA/CDS FASTA files. The Ensembl importer also requires
 independently verified CDS bounds and completeness assertions:
 
 ```sh
-.venv/bin/python -m tx_diff_vis.sequence_import --help
-.venv/bin/python -m tx_diff_vis.sequence_import refseq \
+.venv/bin/python -m tx_diff_viz.sequence_import --help
+.venv/bin/python -m tx_diff_viz.sequence_import refseq \
   --genbank data/NM_001354609.2.gb --accession NM_001354609.2 \
   --provenance 'NCBI GenBank NM_001354609.2' --output data/nm-sequence.json
 ```
@@ -220,13 +225,13 @@ From the project directory, after installing and preparing the cDOT index:
 To start with annotations only:
 
 ```sh
-.venv/bin/python -m tx_diff_vis serve --index data/cdot.sqlite
+.venv/bin/python -m tx_diff_viz serve --index data/cdot.sqlite
 ```
 
 Add optional local assets as they become available:
 
 ```sh
-.venv/bin/python -m tx_diff_vis serve --index data/cdot.sqlite \
+.venv/bin/python -m tx_diff_viz serve --index data/cdot.sqlite \
   --sequences data/nm-sequence.json --reference GRCh38=data/GRCh38.p14.fna
 ```
 
@@ -277,8 +282,8 @@ The default Python tests use synthetic data. To check the BRAF API and library
 against the separately prepared, local reference assets:
 
 ```sh
-TX_DIFF_VIS_TEST_REAL_INDEX=data/cdot.sqlite \
-TX_DIFF_VIS_TEST_SEQUENCE_CATALOGS=data/ensembl-braf-sequence.json:data/nm-sequence.json:data/mane-refseq-sequence.json \
+TX_DIFF_VIZ_TEST_REAL_INDEX=data/cdot.sqlite \
+TX_DIFF_VIZ_TEST_SEQUENCE_CATALOGS=data/ensembl-braf-sequence.json:data/nm-sequence.json:data/mane-refseq-sequence.json \
   .venv/bin/python -m unittest tests.test_real_data tests.test_cdot_provider_real_data
 ```
 

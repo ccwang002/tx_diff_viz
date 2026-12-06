@@ -10,9 +10,9 @@ from contextlib import closing
 from pathlib import Path
 
 from tests.test_cdot_index import document, transcript
-from tx_diff_vis.cdot_index import CdotIndex, CdotIndexError, CdotSource, build_index
-from tx_diff_vis.cdot_regions import build_region_index
-from tx_diff_vis.cdot_store import (
+from tx_diff_viz.cdot_index import CdotIndex, CdotIndexError, CdotSource, build_index
+from tx_diff_viz.cdot_regions import build_region_index
+from tx_diff_viz.cdot_store import (
     CdotStore, CdotStoreAmbiguityError, CdotStoreContigError, _SELECTION_SQL,
 )
 

@@ -16,8 +16,8 @@ from Bio.Seq import Seq
 from Bio.SeqFeature import BeforePosition, CompoundLocation, SeqFeature, SimpleLocation
 from Bio.SeqRecord import SeqRecord
 
-from tx_diff_vis.domain import ExactSequence
-from tx_diff_vis.sequence_import import (
+from tx_diff_viz.domain import ExactSequence
+from tx_diff_viz.sequence_import import (
     SequenceImportError,
     import_ensembl_fasta,
     import_ensembl_rest,
@@ -25,7 +25,7 @@ from tx_diff_vis.sequence_import import (
     main,
     write_catalog,
 )
-from tx_diff_vis.sequences import SequenceCatalog
+from tx_diff_viz.sequences import SequenceCatalog
 
 
 REFSEQ = "NM_000001.2"
@@ -209,8 +209,8 @@ class EnsemblImportTests(unittest.TestCase):
                   "object_type": "Transcript", "assembly_name": "GRCh38"}
         cdna = {"id": ENST, "version": 2, "seq": SEQUENCE}
         cds = {"id": ENST, "version": 2, "seq": CDS}
-        with patch("tx_diff_vis.sequence_import._rest_json", side_effect=[lookup, cdna, cds]) as request, \
-             patch("tx_diff_vis.sequence_import.time.sleep") as sleep:
+        with patch("tx_diff_viz.sequence_import._rest_json", side_effect=[lookup, cdna, cds]) as request, \
+             patch("tx_diff_viz.sequence_import.time.sleep") as sleep:
             record = import_ensembl_rest(
                 ENST, bounds(), assembly="GRCh38", provenance="verified independent annotation"
             )[0]
@@ -225,28 +225,28 @@ class EnsemblImportTests(unittest.TestCase):
         for index in range(3):
             replies = deepcopy([lookup, cdna, cds])
             replies[index]["version"] = 3
-            with self.subTest(index=index), patch("tx_diff_vis.sequence_import._rest_json", side_effect=replies), \
-                 patch("tx_diff_vis.sequence_import.time.sleep"), self.assertRaises(SequenceImportError):
+            with self.subTest(index=index), patch("tx_diff_viz.sequence_import._rest_json", side_effect=replies), \
+                 patch("tx_diff_viz.sequence_import.time.sleep"), self.assertRaises(SequenceImportError):
                 import_ensembl_rest(ENST, bounds(), assembly="GRCh38", provenance="annotation")
         wrong_species = dict(lookup, species="mus_musculus")
-        with patch("tx_diff_vis.sequence_import._rest_json", side_effect=[wrong_species, cdna, cds]) as request, \
-             patch("tx_diff_vis.sequence_import.time.sleep"), self.assertRaises(SequenceImportError):
+        with patch("tx_diff_viz.sequence_import._rest_json", side_effect=[wrong_species, cdna, cds]) as request, \
+             patch("tx_diff_viz.sequence_import.time.sleep"), self.assertRaises(SequenceImportError):
             import_ensembl_rest(ENST, bounds(), assembly="GRCh38", provenance="annotation")
         self.assertEqual(request.call_count, 1)
         repeated = dict(cdna, seq=CDS + "CC" + CDS)
-        with patch("tx_diff_vis.sequence_import._rest_json", side_effect=[lookup, repeated, cds]), \
-             patch("tx_diff_vis.sequence_import.time.sleep"), self.assertRaises(SequenceImportError):
+        with patch("tx_diff_viz.sequence_import._rest_json", side_effect=[lookup, repeated, cds]), \
+             patch("tx_diff_viz.sequence_import.time.sleep"), self.assertRaises(SequenceImportError):
             import_ensembl_rest(ENST, bounds(start=0, end=9), assembly="GRCh38", provenance="annotation")
 
     def test_rest_errors_are_explicit(self):
-        from tx_diff_vis.sequence_import import _rest_json
+        from tx_diff_viz.sequence_import import _rest_json
 
-        with patch("tx_diff_vis.sequence_import.urlopen", side_effect=URLError("offline")):
+        with patch("tx_diff_viz.sequence_import.urlopen", side_effect=URLError("offline")):
             with self.assertRaisesRegex(SequenceImportError, "offline"):
                 _rest_json("https://rest.ensembl.org/test")
         rate_limit = HTTPError("https://rest.ensembl.org/test", 429, "Too Many Requests",
                                {"Retry-After": "42"}, None)
-        with patch("tx_diff_vis.sequence_import.urlopen", side_effect=rate_limit):
+        with patch("tx_diff_viz.sequence_import.urlopen", side_effect=rate_limit):
             with self.assertRaisesRegex(SequenceImportError, "wait 42 seconds"):
                 _rest_json("https://rest.ensembl.org/test")
 
@@ -282,7 +282,7 @@ class CatalogAndCliTests(unittest.TestCase):
     def test_existing_output_prevents_rest_requests(self):
         output = self.path(".json")
         output.write_text("existing", encoding="utf-8")
-        with patch("tx_diff_vis.sequence_import._rest_json") as request, redirect_stderr(io.StringIO()):
+        with patch("tx_diff_viz.sequence_import._rest_json") as request, redirect_stderr(io.StringIO()):
             status = main([
                 "ensembl-rest", "--accession", ENST, "--bounds", "unused.json",
                 "--assembly", "GRCh38", "--provenance", "test", "--output", str(output),
@@ -296,7 +296,7 @@ class CatalogAndCliTests(unittest.TestCase):
         output = self.path(".json")
         source.write_text(genbank_text(), encoding="utf-8")
         command = [
-            sys.executable, "-m", "tx_diff_vis.sequence_import", "refseq",
+            sys.executable, "-m", "tx_diff_viz.sequence_import", "refseq",
             "--genbank", str(source), "--accession", REFSEQ,
             "--provenance", "synthetic test source", "--output", str(output),
         ]
@@ -323,7 +323,7 @@ class CatalogAndCliTests(unittest.TestCase):
         cds_path.write_text(fasta("cds", CDS), encoding="utf-8")
         bounds_path.write_text(json.dumps(bounds()), encoding="utf-8")
         command = [
-            sys.executable, "-m", "tx_diff_vis.sequence_import", "ensembl",
+            sys.executable, "-m", "tx_diff_viz.sequence_import", "ensembl",
             "--cdna", str(cdna_path), "--cds", str(cds_path), "--bounds", str(bounds_path),
             "--release", "115", "--assembly", "GRCh38",
             "--provenance", "synthetic input", "--output", str(output),
@@ -351,8 +351,8 @@ class CatalogAndCliTests(unittest.TestCase):
             {"id": ENST, "version": 2, "seq": CDS},
         ]
         responses = [io.BytesIO(json.dumps(reply).encode()) for reply in replies]
-        with patch("tx_diff_vis.sequence_import.urlopen", side_effect=responses) as request, \
-             patch("tx_diff_vis.sequence_import.time.sleep"), redirect_stderr(io.StringIO()):
+        with patch("tx_diff_viz.sequence_import.urlopen", side_effect=responses) as request, \
+             patch("tx_diff_viz.sequence_import.time.sleep"), redirect_stderr(io.StringIO()):
             status = main([
                 "ensembl-rest", "--accession", ENST, "--bounds", str(bounds_path),
                 "--assembly", "GRCh38", "--provenance", "synthetic annotation",

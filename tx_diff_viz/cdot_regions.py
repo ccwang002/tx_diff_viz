@@ -13,7 +13,7 @@ path; neither the original database nor an existing sidecar is overwritten.
 
 The equivalent explicit CLI command is::
 
-    python -m tx_diff_vis index-regions --index data/cdot.sqlite --out data/cdot-regions.sqlite
+    python -m tx_diff_viz index-regions --index data/cdot.sqlite --out data/cdot-regions.sqlite
 
 This is a potentially long-running local operation, not an application-startup
 step. It does not rebuild the cDOT annotation database or fetch data.

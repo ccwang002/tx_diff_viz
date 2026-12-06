@@ -7,10 +7,10 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from tests.test_domain import LEFT, RIGHT, FixtureIndex, annotation
-from tx_diff_vis import ComparisonService
-from tx_diff_vis.api import create_app
-from tx_diff_vis.genes import GeneCrosswalk
-from tx_diff_vis.reference_fasta import ReferenceFasta
+from tx_diff_viz import ComparisonService
+from tx_diff_viz.api import create_app
+from tx_diff_viz.genes import GeneCrosswalk
+from tx_diff_viz.reference_fasta import ReferenceFasta
 
 
 class ApiTests(unittest.TestCase):
@@ -81,7 +81,7 @@ class ApiTests(unittest.TestCase):
 
     def test_missing_ui_is_reported_explicitly(self):
         with tempfile.TemporaryDirectory() as directory:
-            with patch("tx_diff_vis.api._STATIC", Path(directory)):
+            with patch("tx_diff_viz.api._STATIC", Path(directory)):
                 response = TestClient(create_app(self.service)).get("/")
         self.assertEqual(response.status_code, 503)
         self.assertEqual(response.json()["detail"]["code"], "ui_unavailable")

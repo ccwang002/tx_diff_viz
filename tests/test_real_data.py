@@ -6,15 +6,15 @@ import unittest
 
 from fastapi.testclient import TestClient
 
-from tx_diff_vis import ComparisonError, open_service
-from tx_diff_vis.api import create_app
+from tx_diff_viz import ComparisonError, open_service
+from tx_diff_viz.api import create_app
 
 
-INDEX = os.environ.get("TX_DIFF_VIS_TEST_REAL_INDEX")
-CATALOGS = os.environ.get("TX_DIFF_VIS_TEST_SEQUENCE_CATALOGS")
+INDEX = os.environ.get("TX_DIFF_VIZ_TEST_REAL_INDEX")
+CATALOGS = os.environ.get("TX_DIFF_VIZ_TEST_SEQUENCE_CATALOGS")
 
 
-@unittest.skipUnless(INDEX and CATALOGS, "Set TX_DIFF_VIS_TEST_REAL_INDEX and TX_DIFF_VIS_TEST_SEQUENCE_CATALOGS.")
+@unittest.skipUnless(INDEX and CATALOGS, "Set TX_DIFF_VIZ_TEST_REAL_INDEX and TX_DIFF_VIZ_TEST_SEQUENCE_CATALOGS.")
 class RealBrafTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -56,7 +56,7 @@ class RealBrafTests(unittest.TestCase):
         self.assertEqual(result["sequence"]["status"], "unknown")
 
 
-@unittest.skipUnless(INDEX, "Set TX_DIFF_VIS_TEST_REAL_INDEX.")
+@unittest.skipUnless(INDEX, "Set TX_DIFF_VIZ_TEST_REAL_INDEX.")
 class RealIdh1VersionTests(unittest.TestCase):
     def test_idh1_version_history_uses_projected_utr_annotations(self):
         service = open_service(Path(INDEX))
@@ -79,7 +79,7 @@ class RealIdh1VersionTests(unittest.TestCase):
         self.assertEqual(caught.exception.code, "not_found")
 
 
-@unittest.skipUnless(INDEX, "Set TX_DIFF_VIS_TEST_REAL_INDEX.")
+@unittest.skipUnless(INDEX, "Set TX_DIFF_VIZ_TEST_REAL_INDEX.")
 class RealExamplePairsTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

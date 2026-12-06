@@ -12,11 +12,11 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from tests.test_cdot_index import document, transcript
-from tx_diff_vis.cdot_index import CdotSource, build_index
-from tx_diff_vis.cdot_regions import build_region_index
-from tx_diff_vis.domain import ExactSequence
-from tx_diff_vis.reference_fasta import ReferenceFasta
-from tx_diff_vis.sequences import SequenceCatalog
+from tx_diff_viz.cdot_index import CdotSource, build_index
+from tx_diff_viz.cdot_regions import build_region_index
+from tx_diff_viz.domain import ExactSequence
+from tx_diff_viz.reference_fasta import ReferenceFasta
+from tx_diff_viz.sequences import SequenceCatalog
 
 
 HAS_CDOT = importlib.util.find_spec("cdot") is not None
@@ -25,7 +25,7 @@ if HAS_CDOT:
     from hgvs.parser import Parser
     from hgvs.variantmapper import VariantMapper
     from hgvs.exceptions import HGVSDataNotAvailableError
-    from tx_diff_vis.cdot_provider import AmbiguousCdotDataError, SQLiteDataProvider
+    from tx_diff_viz.cdot_provider import AmbiguousCdotDataError, SQLiteDataProvider
 
 
 @unittest.skipUnless(HAS_CDOT, "optional cDOT/hgvs dependency is not installed")

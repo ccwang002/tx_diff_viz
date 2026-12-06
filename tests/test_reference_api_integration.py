@@ -9,11 +9,11 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from tx_diff_vis import Annotation, ComparisonService, ExactSequence, open_service, summarize_transcripts
-from tx_diff_vis.api import create_app
-from tx_diff_vis.cdot_index import CdotSource, build_index
-from tx_diff_vis.reference_fasta import ReferenceFasta
-from tx_diff_vis.sequences import SequenceCatalog
+from tx_diff_viz import Annotation, ComparisonService, ExactSequence, open_service, summarize_transcripts
+from tx_diff_viz.api import create_app
+from tx_diff_viz.cdot_index import CdotSource, build_index
+from tx_diff_viz.reference_fasta import ReferenceFasta
+from tx_diff_viz.sequences import SequenceCatalog
 
 
 LEFT = "ENST00000000001.1"

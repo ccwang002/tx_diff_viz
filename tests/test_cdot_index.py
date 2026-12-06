@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import gzip
 import hashlib
 import json
@@ -11,9 +12,9 @@ import uuid
 from pathlib import Path
 from unittest.mock import patch
 
-from tx_diff_vis import cdot_index
-from tx_diff_vis.cdot_index import CdotIndex, CdotIndexError, CdotSource, build_index
-from tx_diff_vis.cdot_regions import CdotRegionIndex, build_region_index
+from tx_diff_viz import cdot_index
+from tx_diff_viz.cdot_index import CdotIndex, CdotIndexError, CdotSource, build_index
+from tx_diff_viz.cdot_regions import CdotRegionIndex, build_region_index
 
 
 ROOT = Path(__file__).resolve().parent
@@ -125,6 +126,11 @@ class CdotIndexTests(unittest.TestCase):
             self.assertEqual(candidate.provenance.declared_genome_builds,
                              ["GRCh37", "GRCh38", "T2T-CHM13v2.0"])
             self.assertEqual(index.get(candidate.record_key), candidate)
+            legacy_parts = ["tx-diff-vis-cdot-index-v1", digest, "RefSeq", "NM_000001.2",
+                            "GRCh38", "alternate", "NT_123456.1", 1]
+            legacy_payload = json.dumps(legacy_parts, separators=(",", ":")).encode("ascii")
+            legacy_key = "cdot:" + base64.urlsafe_b64encode(legacy_payload).decode("ascii").rstrip("=")
+            self.assertEqual(index.get(legacy_key), candidate)
             self.assertEqual(len({m.record_key for m in matches}), 8)
             self.assertEqual(index.lookup("NM_000001.3", "GRCh38"), [])
             self.assertEqual(index.lookup("NM_000001", "GRCh38"), [])

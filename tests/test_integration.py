@@ -8,9 +8,9 @@ import unittest
 
 from fastapi.testclient import TestClient
 
-from tx_diff_vis import open_service
-from tx_diff_vis.api import create_app
-from tx_diff_vis.cdot_index import CdotSource, build_index
+from tx_diff_viz import open_service
+from tx_diff_viz.api import create_app
+from tx_diff_viz.cdot_index import CdotSource, build_index
 
 
 LEFT = "ENST00000000001.1"

@@ -3,7 +3,7 @@
 Requires the ``hgvs`` extra. Construct ``SQLiteDataProvider(path, assembly=...)``
 for one exact assembly. ``source`` and ``annotation_sha256`` select a source
 snapshot; ambiguous records or multiple placements on one contig are rejected.
-``build_region_index`` in :mod:`tx_diff_vis.cdot_regions` creates the optional
+``build_region_index`` in :mod:`tx_diff_viz.cdot_regions` creates the optional
 sidecar explicitly, without modifying the existing index.
 """
 from __future__ import annotations
