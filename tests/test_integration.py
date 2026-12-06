@@ -59,6 +59,7 @@ class IntegrationTests(unittest.TestCase):
         result = self.service.compare(LEFT, RIGHT)
         self.assertEqual(result["gene"]["id"], "HGNC:1097")
         self.assertEqual(result["sequence"]["status"], "equal")
+        self.assertNotIn("exon_overlap", result["summary"])
         self.assertEqual(result["structure"]["left_only"], [{"start": 200, "end": 203}])
         client = TestClient(create_app(self.service))
         response = client.get("/api/v1/compare", params={"left": LEFT, "right": RIGHT})

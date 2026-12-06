@@ -294,8 +294,6 @@ def _summary_parts(record: Annotation, source: SequenceSource | None
 def _summarize_transcripts(left: Annotation, right: Annotation,
                            left_view: Mapping[str, Any], right_view: Mapping[str, Any],
                            sequences: SequenceSource | None) -> dict[str, Any]:
-    definition = ("Shared aligned genomic exonic bases divided by each transcript's "
-                  "annotated aligned genomic exonic bases; not sequence identity.")
     reason = ""
     contig = left_view["contig"]
     if (left.assembly != right.assembly or not isinstance(contig, str)
@@ -310,10 +308,7 @@ def _summarize_transcripts(left: Annotation, right: Annotation,
 
     if reason:
         unknown = {"match": None, "reason": reason}
-        return {"cds": dict(unknown), "utr5": dict(unknown), "utr3": dict(unknown),
-                "exon_overlap": {"left_percent": None, "right_percent": None,
-                                 "shared_bases": None, "left_bases": None, "right_bases": None,
-                                 "reason": reason, "definition": definition}}
+        return {"cds": dict(unknown), "utr5": dict(unknown), "utr3": dict(unknown)}
     assert left_parts is not None and right_parts is not None
     summary: dict[str, Any] = {}
     for key in ("cds", "utr5", "utr3"):
@@ -326,22 +321,6 @@ def _summarize_transcripts(left: Annotation, right: Annotation,
         summary[key] = {"match": match,
                         "reason": ("Projected exon intervals and boundaries match." if match else
                                    "Projected exon intervals or boundaries differ.")}
-    left_intervals = _intervals([(exon["start"], exon["end"]) for exon in left_view["exons"]])
-    right_intervals = _intervals([(exon["start"], exon["end"]) for exon in right_view["exons"]])
-    size = lambda intervals: sum(end - start for start, end in intervals)
-    left_bases, right_bases = size(left_intervals), size(right_intervals)
-    shared = size(_intersect(left_intervals, right_intervals))
-    if "unaligned" in (left_tail, right_tail):
-        summary["exon_overlap"] = {"left_percent": None, "right_percent": None,
-                                   "shared_bases": None, "left_bases": None, "right_bases": None,
-                                   "reason": "A transcript has unaligned 3′ sequence.", "definition": definition}
-    else:
-        reason = ("Transcript ends are not verified; this describes aligned exons only."
-                  if "unverified" in (left_tail, right_tail) else "")
-        summary["exon_overlap"] = {"left_percent": 100 * shared / left_bases,
-                                   "right_percent": 100 * shared / right_bases,
-                                   "shared_bases": shared, "left_bases": left_bases,
-                                   "right_bases": right_bases, "reason": reason, "definition": definition}
     return summary
 
 

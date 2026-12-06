@@ -110,18 +110,16 @@ class ComparisonTests(unittest.TestCase):
         self.assertFalse(result["structure"]["comparable"])
         self.assertEqual(result["structure"]["common"], [])
 
-    def test_summary_reports_cds_utrs_and_asymmetric_exonic_overlap(self):
+    def test_summary_reports_cds_utrs_and_sequence_matching(self):
         right = annotation(RIGHT, [[99, 104, 0, 1, 5, None], [200, 204, 1, 6, 9, None]], cds=(2, 8))
         catalog = SequenceCatalog([exact(LEFT, "AACCGGTT"), exact(RIGHT, "AACCGGTTA", (2, 8))])
         summary = ComparisonService(FixtureIndex(self.left, right), catalog).compare(LEFT, RIGHT)["summary"]
         self.assertTrue(summary["cds"]["match"])
         self.assertFalse(summary["utr5"]["match"])
         self.assertTrue(summary["utr3"]["match"])
-        overlap = summary["exon_overlap"]
-        self.assertEqual((overlap["shared_bases"], overlap["left_bases"], overlap["right_bases"]), (8, 8, 9))
-        self.assertEqual(overlap["left_percent"], 100)
-        self.assertAlmostEqual(overlap["right_percent"], 100 * 8 / 9)
-        self.assertIn("not sequence identity", overlap["definition"])
+        self.assertEqual(set(summary), {"cds", "utr5", "utr3", "sequence_overlap"})
+        self.assertEqual(summary["sequence_overlap"]["left_percent"], 100)
+        self.assertAlmostEqual(summary["sequence_overlap"]["right_percent"], 100 * 8 / 9)
         self.assertEqual(summary, summarize_transcripts(self.left, right, sequences=catalog))
 
     def test_summary_distinguishes_exon_boundaries_from_base_coverage(self):
@@ -132,8 +130,8 @@ class ComparisonTests(unittest.TestCase):
         self.assertFalse(summary["cds"]["match"])
         self.assertTrue(summary["utr5"]["match"])
         self.assertTrue(summary["utr3"]["match"])
-        self.assertEqual(summary["exon_overlap"]["left_percent"], 100)
-        self.assertEqual(summary["exon_overlap"]["right_percent"], 100)
+        self.assertEqual(summary["sequence_overlap"]["left_percent"], 100)
+        self.assertEqual(summary["sequence_overlap"]["right_percent"], 100)
 
     def test_summary_respects_minus_strand_utr_orientation(self):
         left = annotation(LEFT, [[200, 204, 0, 1, 4, None], [100, 104, 1, 5, 8, None]], strand="-")
@@ -169,7 +167,7 @@ class ComparisonTests(unittest.TestCase):
                 for key in ("cds", "utr5", "utr3"):
                     self.assertIsNone(summary[key]["match"])
                     self.assertIn(reason, summary[key]["reason"])
-                self.assertIsNone(summary["exon_overlap"]["left_percent"])
+                self.assertEqual(set(summary), {"cds", "utr5", "utr3", "sequence_overlap"})
 
     def test_summary_rejects_unresolved_gene_identity(self):
         right = annotation(RIGHT, [[100, 104, 0, 1, 4, None]], gene=None)
@@ -183,7 +181,6 @@ class ComparisonTests(unittest.TestCase):
         summary = summarize_transcripts(self.left, right)
         self.assertIsNone(summary["cds"]["match"])
         self.assertIn("partial", summary["cds"]["reason"])
-        self.assertIsNone(summary["exon_overlap"]["right_percent"])
 
     def test_summary_handles_unknown_and_unaligned_transcript_ends(self):
         right = annotation(RIGHT, [[100, 104, 0, 1, 4, None], [200, 204, 1, 5, 8, None]])
@@ -192,8 +189,6 @@ class ComparisonTests(unittest.TestCase):
         self.assertTrue(missing["utr5"]["match"])
         self.assertIsNone(missing["utr3"]["match"])
         self.assertIn("unavailable", missing["utr3"]["reason"])
-        self.assertEqual(missing["exon_overlap"]["left_percent"], 100)
-        self.assertIn("aligned exons only", missing["exon_overlap"]["reason"])
 
         catalog = SequenceCatalog([exact(LEFT, "AACCGGTT"), exact(RIGHT, "AACCGGTTA")])
         trailing = summarize_transcripts(self.left, right, sequences=catalog)
@@ -201,14 +196,11 @@ class ComparisonTests(unittest.TestCase):
         self.assertTrue(trailing["utr5"]["match"])
         self.assertIsNone(trailing["utr3"]["match"])
         self.assertIn("unaligned", trailing["utr3"]["reason"])
-        self.assertIsNone(trailing["exon_overlap"]["left_percent"])
-        self.assertIn("unaligned", trailing["exon_overlap"]["reason"])
 
         shorter = SequenceCatalog([exact(LEFT, "AACCGGTT"), exact(RIGHT, "AACCGGT")])
         inconsistent = summarize_transcripts(self.left, right, sequences=shorter)
         self.assertIsNone(inconsistent["cds"]["match"])
         self.assertIsNone(inconsistent["utr3"]["match"])
-        self.assertIsNone(inconsistent["exon_overlap"]["left_percent"])
         self.assertIn("shorter", inconsistent["cds"]["reason"])
 
         wrong_source = ExactSequence(RIGHT, "AACCGGTT", 1, 7, "Ensembl", "fixture",
@@ -217,7 +209,6 @@ class ComparisonTests(unittest.TestCase):
         untrusted = summarize_transcripts(self.left, right, sequences=catalog)
         self.assertIsNone(untrusted["utr3"]["match"])
         self.assertIn("unavailable", untrusted["utr3"]["reason"])
-        self.assertIn("aligned exons only", untrusted["exon_overlap"]["reason"])
 
     def test_summary_compares_exact_transcript_sequences_separately(self):
         cases = (("AACCGGTT", "AACCGGTT", 8, 100, 100),
@@ -232,7 +223,7 @@ class ComparisonTests(unittest.TestCase):
                 self.assertAlmostEqual(overlap["left_percent"], left_percent)
                 self.assertAlmostEqual(overlap["right_percent"], right_percent)
                 self.assertIn("global alignment", overlap["method"])
-                self.assertNotEqual(summary["exon_overlap"]["left_percent"], left_percent)
+                self.assertFalse(summary["cds"]["match"])
 
     def test_sequence_percent_is_unknown_for_missing_ambiguous_or_over_limit_data(self):
         cases = (([exact(LEFT, "AACCGGTT")], "unavailable"),
